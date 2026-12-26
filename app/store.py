@@ -1,0 +1,74 @@
+import json, os, sqlite3, threading, uuid
+from datetime import datetime, timezone
+DB=os.getenv('DATABASE_PATH','dellivery.db'); lock=threading.RLock()
+
+def conn():
+ c=sqlite3.connect(DB,check_same_thread=False); c.row_factory=sqlite3.Row; return c
+
+def init():
+ with lock,conn() as c:
+  c.executescript("""CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY, awb TEXT, ndr_id TEXT, brand TEXT, language TEXT, reason TEXT, status TEXT, state TEXT, context TEXT, phone_hash TEXT, created_at TEXT, updated_at TEXT, human_takeover INTEGER DEFAULT 0, opted_out INTEGER DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT, role TEXT, text TEXT, created_at TEXT);
+  CREATE TABLE IF NOT EXISTS timeline(id INTEGER PRIMARY KEY AUTOINCREMENT, awb TEXT, conversation_id TEXT, event TEXT, detail TEXT, created_at TEXT);
+  CREATE TABLE IF NOT EXISTS operations(operation_id TEXT PRIMARY KEY, awb TEXT, action TEXT, status TEXT, result TEXT, created_at TEXT);
+  CREATE TABLE IF NOT EXISTS optouts(phone_hash TEXT PRIMARY KEY, created_at TEXT);
+  CREATE TABLE IF NOT EXISTS brand_configs(brand TEXT PRIMARY KEY, config TEXT NOT NULL, updated_at TEXT);""")
+  cols={r['name'] for r in c.execute('PRAGMA table_info(conversations)')}
+  if 'phone_hash' not in cols: c.execute('ALTER TABLE conversations ADD COLUMN phone_hash TEXT')
+
+def add_event(awb,cid,event,detail=''):
+ with lock,conn() as c: c.execute('INSERT INTO timeline(awb,conversation_id,event,detail,created_at) VALUES(?,?,?,?,?)',(awb,cid,event,detail,datetime.now(timezone.utc).isoformat()))
+
+def add_message(cid,role,text):
+ # Persist a useful transcript without raw phone, street address or pincode data.
+ import re
+ safe=text
+ if re.search(r'(?i)(flat|house|plot|door|address|pincode|pin\s*[:#-]?\s*\d|पता|पिनकोड|முகவரி|பின்கோடு)',text) or re.search(r'(?<!\d)\d{5,6}(?!\d)',text):
+  safe='[CUSTOMER ADDRESS DETAILS REDACTED]' if role=='customer' else '[ADDRESS CONFIRMATION REDACTED]'
+ else: safe=re.sub(r'(?<!\d)(?:\+?91[- ]?)?[6-9]\d{9}(?!\d)','[PHONE]',safe)
+ now=datetime.now(timezone.utc).isoformat()
+ with lock,conn() as c:
+  row=c.execute('SELECT awb FROM conversations WHERE id=?',(cid,)).fetchone()
+  c.execute('INSERT INTO messages(conversation_id,role,text,created_at) VALUES(?,?,?,?)',(cid,role,safe,now))
+  if row: c.execute('INSERT INTO timeline(awb,conversation_id,event,detail,created_at) VALUES(?,?,?,?,?)',(row['awb'],cid,'CUSTOMER_MESSAGE' if role=='customer' else 'AGENT_MESSAGE','message content redacted',now))
+
+def create_conversation(awb,ndr,language='en'):
+ import hashlib
+ cid=str(uuid.uuid4()); now=datetime.now(timezone.utc).isoformat()
+ phone=(ndr.get('customer') or {}).get('phone','')
+ phone_hash=hashlib.sha256(str(phone).encode()).hexdigest() if phone else None
+ with lock,conn() as c:
+  opted=bool(phone_hash and c.execute('SELECT 1 FROM optouts WHERE phone_hash=?',(phone_hash,)).fetchone())
+  c.execute('INSERT INTO conversations(id,awb,ndr_id,brand,language,reason,status,state,context,phone_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(cid,awb,ndr.get('ndr_id'),ndr.get('brand'),language,ndr.get('reason_code'),'opted_out' if opted else 'active','OPTED_OUT' if opted else 'STARTED','{}',phone_hash,now,now))
+ return cid
+
+def get_conversation(cid):
+ with conn() as c:
+  r=c.execute('SELECT * FROM conversations WHERE id=?',(cid,)).fetchone(); return dict(r) if r else None
+
+def update_conversation(cid,**kw):
+ kw['updated_at']=datetime.now(timezone.utc).isoformat(); fields=','.join(f'{k}=?' for k in kw)
+ with lock,conn() as c: c.execute(f'UPDATE conversations SET {fields} WHERE id=?',(*kw.values(),cid))
+
+def get_context(row): return json.loads(row.get('context') or '{}')
+def set_context(cid,ctx): update_conversation(cid,context=json.dumps(ctx,ensure_ascii=False))
+def messages(cid):
+ with conn() as c: return [dict(x) for x in c.execute('SELECT * FROM messages WHERE conversation_id=? ORDER BY id',(cid,))]
+def timeline(awb):
+ with conn() as c: return [dict(x) for x in c.execute('SELECT * FROM timeline WHERE awb=? ORDER BY id DESC',(awb,))]
+def list_conversations():
+ with conn() as c: return [dict(x) for x in c.execute('SELECT * FROM conversations ORDER BY updated_at DESC')]
+def operation(oid):
+ with conn() as c:
+  r=c.execute('SELECT * FROM operations WHERE operation_id=?',(oid,)).fetchone(); return dict(r) if r else None
+def save_operation(oid,awb,action,status,result):
+ with lock,conn() as c: c.execute('INSERT OR REPLACE INTO operations VALUES(?,?,?,?,?,?)',(oid,awb,action,status,json.dumps(result,default=str),datetime.now(timezone.utc).isoformat()))
+def add_optout(phone_hash):
+ with lock,conn() as c: c.execute('INSERT OR IGNORE INTO optouts VALUES(?,?)',(phone_hash,datetime.now(timezone.utc).isoformat()))
+def get_by_ndr(ndr_id):
+ with conn() as c:
+  r=c.execute('SELECT * FROM conversations WHERE ndr_id=?',(ndr_id,)).fetchone(); return dict(r) if r else None
+def save_brand_config(brand,config):
+ with lock,conn() as c: c.execute('INSERT OR REPLACE INTO brand_configs VALUES(?,?,?)',(brand,json.dumps(config,ensure_ascii=False),datetime.now(timezone.utc).isoformat()))
+def get_brand_configs():
+ with conn() as c: return {r['brand']:json.loads(r['config']) for r in c.execute('SELECT * FROM brand_configs')}
