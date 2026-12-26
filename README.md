@@ -26,6 +26,16 @@ Open `http://localhost:8000` for the ops console, `/chat` for customer chat and 
 
 Both return `messages: [{"text":"..."}]`.
 
+## Telegram channel (optional)
+
+Set `TELEGRAM_BOT_TOKEN` (from @BotFather) to enable it; leave it empty to disable. The bot long-polls Telegram and maps each chat to a shipment conversation, then reuses the same agent, TMS write-back, safety rules and human takeover as the web chat:
+
+- `/start <AWB>` or just sending a tracking ID opens the shipment's conversation.
+- `/stop` and `STOP` opt the customer out; later messages are ignored.
+- While an operator has taken over, the agent stays silent and the customer's messages appear in the ops console; operator replies are pushed to Telegram.
+
+`GET /health` reports `telegram: true|false`. The token is read from the environment only — never commit it.
+
 ## Reliability
 
 The TMS adapter uses a conservative 28 RPM limit, bounded retries/backoff, `Retry-After`, pagination, stable `Idempotency-Key` values and read-after-ambiguous-write reconciliation. Exact sandbox endpoint paths and payload schemas must be verified against the current sandbox docs before live evaluation.

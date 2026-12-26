@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from . import store
 from .agent import classify, extract_address, parse_day_slot, localized, is_yes, is_no, day_ok
 from .tms import TMSClient
+from . import telegram_bot as tg
 
 clients={}; tms=TMSClient(); store.init()
 async def reminder_worker():
@@ -18,8 +19,12 @@ async def reminder_worker():
 @asynccontextmanager
 async def lifespan(app):
     task=asyncio.create_task(reminder_worker())
+    poll=None
+    if tg.enabled(): poll=asyncio.create_task(tg.polling_loop())
     try: yield
-    finally: task.cancel()
+    finally:
+        task.cancel()
+        if poll: poll.cancel()
 app=FastAPI(title="Dellivery AI Recovery",version="1.0.0",lifespan=lifespan)
 
 class Start(BaseModel): awb:str; tms_api_key:str
@@ -177,8 +182,10 @@ async def respond(cid,text):
     else: msg=localized(lang,"handoff")
     store.add_message(cid,"agent",msg); return [{"text":msg}]
 
+tg.set_handlers(ndr_for=ndr_for,create_conversation=create_conversation,respond=respond)
+
 @app.get("/health")
-def health(): return {"status":"ok","tms_configured":tms.configured()}
+def health(): return {"status":"ok","tms_configured":tms.configured(),"telegram":tg.enabled()}
 
 @app.post("/api/eval/conversations")
 async def eval_start(req:Start):
@@ -215,19 +222,24 @@ def ops_detail(cid:str):
     return {"conversation":row,"messages":store.messages(cid),"timeline":store.timeline(row["awb"])}
 
 @app.post("/api/ops/conversations/{cid}/takeover")
-def takeover(cid:str,req:Takeover):
+async def takeover(cid:str,req:Takeover):
     row=store.get_conversation(cid)
     if not row: raise HTTPException(404,"Not found")
     store.update_conversation(cid,human_takeover=int(req.enabled),status="human_review" if req.enabled else row["status"],state="HUMAN_REVIEW" if req.enabled else row["state"])
     event(row["awb"],cid,"HUMAN_TAKEOVER" if req.enabled else "AUTOMATION_RESUMED")
+    if tg.enabled():
+        note="A Dellivery operations teammate has joined. Please continue here." if req.enabled else "Our automated assistant has resumed this conversation."
+        await tg.push_to_conversation(cid,note)
     return {"ok":True,"human_takeover":req.enabled}
 
 @app.post("/api/ops/conversations/{cid}/messages")
-def human_message(cid:str,req:Message):
+async def human_message(cid:str,req:Message):
     row=store.get_conversation(cid)
     if not row: raise HTTPException(404,"Not found")
     if not row["human_takeover"]: raise HTTPException(409,"Enable takeover first")
-    store.add_message(cid,"agent",req.text); event(row["awb"],cid,"HUMAN_MESSAGE_SENT"); return {"ok":True}
+    store.add_message(cid,"agent",req.text); event(row["awb"],cid,"HUMAN_MESSAGE_SENT")
+    if tg.enabled(): await tg.push_to_conversation(cid,req.text)
+    return {"ok":True}
 
 @app.get("/api/ops/shipments/{awb}/timeline")
 def shipment_timeline(awb:str): return store.timeline(awb)
