@@ -32,6 +32,8 @@ class BrandConfig(BaseModel):
     languages:list[str]=["en","hi","hinglish","ta"]
 
 def event(awb,cid,name,detail=""): store.add_event(awb,cid,name,detail)
+def require_eval():
+    if os.getenv("ENABLE_EVAL_ENDPOINTS","true").lower()!="true": raise HTTPException(404,"Evaluation endpoints are disabled")
 def language(ndr):
     v=(ndr.get("customer") or {}).get("preferred_language") or "en"
     return {"English":"en","Hindi":"hi","Tamil":"ta","en-IN":"en","hi-IN":"hi","ta-IN":"ta"}.get(v,v) if v in ("en","hi","ta","hinglish","English","Hindi","Tamil","en-IN","hi-IN","ta-IN") else "en"
@@ -161,12 +163,15 @@ def health(): return {"status":"ok","tms_configured":tms.configured()}
 
 @app.post("/api/eval/conversations")
 async def eval_start(req:Start):
+    require_eval()
     ndr,client=await ndr_for(req.awb,req.tms_api_key); cid=create_conversation(req.awb,ndr,client)
     if store.get_conversation(cid)["opted_out"]: return {"conversation_id":cid,"messages":[]}
     return {"conversation_id":cid,"messages":[{"text":store.messages(cid)[-1]["text"]}]}
 
 @app.post("/api/eval/conversations/{cid}/messages")
-async def eval_message(cid:str,req:Message): return {"messages":await respond(cid,req.text)}
+async def eval_message(cid:str,req:Message):
+    require_eval()
+    return {"messages":await respond(cid,req.text)}
 
 @app.post("/api/chat/start")
 async def chat_start(req:ChatStart):
