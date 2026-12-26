@@ -11,7 +11,18 @@
 |---|---:|---|
 | First-turn intent baseline | 300/300 (100%) | Offline policy classification on the supplied gold cases. |
 | Multi-turn local state-machine simulation | 300/300 (100%) | Supplied transcripts passed local demo-TMS behavior checks. |
-| Unit/API tests | 17 passed | Local tests for API shape, policy, address parsing, opt-out and stable idempotency key. |
-| Live TMS write verification | Not run | Requires tenant key and exact live API contract. |
+| Unit/API tests | 18 passed | Local tests for API shape, policy, address parsing, opt-out, stable idempotency key, the Telegram channel and end-to-end regression flows. |
+| Live TMS sandbox acceptance | 20/20 checks passed | Live reads, all five write actions, idempotency, server-side date rules, pincode serviceability, 429/`Retry-After`, lost-response reconciliation — [SANDBOX_ACCEPTANCE.md](SANDBOX_ACCEPTANCE.md). |
 
-These are not production success rates and do not demonstrate generalization beyond the supplied sample. Local simulation does not exercise the sandbox's random 500s, actual rate limits, pincode serviceability, or lost-response behavior. The TMS adapter includes retry/backoff, 28 RPM limiting, pagination, idempotency headers and reconciliation, but exact endpoint paths/payloads must be verified before claiming M2/M4 live acceptance.
+These are not production success rates and do not demonstrate generalization beyond the supplied sample. The 300-case rows are local; the acceptance row is live but runs hand-built scenarios, not the 300-conversation replay (still open).
+
+## Live sandbox findings (2026-12-26)
+
+The live run caught two adapter guesses that were wrong before any customer traffic could have hit them:
+
+1. **Pagination**: the adapter sent `limit=50` and followed a `next` key; the sandbox uses `per_page` and `next_page` (null at the end).
+2. **Prepaid payload**: the adapter sent `{"payment_mode":"PREPAID"}` and was rejected with 400 `BAD_MODE`; the documented schema is `{"mode":"prepaid"}` → `payment_mode=PREPAID_PENDING`.
+
+Also corrected against evidence: the 429 handler capped `Retry-After` at 30s while the sandbox sends up to ~50s (now honoured to 60s), and lost-response reconciliation matched substrings such as `address` that exist on *every* shipment body — it now verifies by value (`next_attempt.date`, `address_updated` timeline event, `payment_mode` prefix, `RTO_CONFIRMED`, `opted_out: true`). A definitive 4xx now raises immediately instead of being reconciled into a false success.
+
+Evidence: `docs/TMS_SANDBOX_CHECKLIST.md` (checklist with the confirmed contract) and `evals/sandbox_acceptance.py` (re-runnable harness).

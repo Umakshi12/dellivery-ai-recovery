@@ -25,4 +25,4 @@
 Contact within 30 minutes; reply rate; verified rescue rate; reattempt delivery success; RTO rate vs matched baseline; median time to resolve; human-review queue age; duplicate reattempts (must be zero); ambiguous write/reconciliation rate; TMS errors/rate limits; STOP compliance; cost per verified rescue split by channel/model/infra/ops. Do not claim ₹10 cost target until actual provider costs are connected.
 
 ## Caveats
-The local 300-case simulation is not live TMS proof. The channel is web chat. Cost per rescue is not populated until provider costs are connected.
+The local 300-case simulation is not live TMS proof; the separate sandbox acceptance run (`evals/SANDBOX_ACCEPTANCE.md`) is. The customer channel is web chat plus the optional Telegram bot. Cost per rescue is not populated until provider costs are connected.

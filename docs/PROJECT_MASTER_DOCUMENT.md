@@ -3,7 +3,7 @@
 **Document date:** 26 December 2026  
 **Repository:** https://github.com/Umakshi12/dellivery-ai-recovery  
 **Branch:** `main`  
-**Project status:** Pilot implementation prepared; live TMS acceptance and deployment remain open.
+**Project status:** Pilot implementation prepared; live TMS sandbox acceptance passed (20/26 December 2026, `evals/sandbox_acceptance.py`, 20/20 checks). Render deployment and production hardening remain open.
 
 ---
 
@@ -13,7 +13,7 @@ Dellivery AI Recovery is a multilingual Non-Delivery Report (NDR) recovery pilot
 
 The current repository contains a FastAPI application, deterministic multilingual conversation policy, configurable TMS adapter, SQLite pilot store, customer web-chat interface, operations console, evaluation hooks, test suite, deployment configuration, and project documentation.
 
-**Important acceptance boundary:** local tests and simulations have passed against the supplied dataset and demo adapter. The live sandbox API contract was not verified from the build environment. Therefore, live TMS write-back, live serviceability checks, and end-to-end sandbox acceptance must not be represented as completed.
+**Important acceptance boundary:** local tests and simulations have passed against the supplied dataset and demo adapter, and the live sandbox contract plus every write action have been verified from this build environment with a real tenant key (`evals/SANDBOX_ACCEPTANCE.md`, 20/20 checks: reads, pagination, all five writes, idempotency, server-side date rules, pincode serviceability, 429/`Retry-After` and lost-response reconciliation). What is *not* established: the full 300-conversation replay against live hooks, production traffic, or generalization beyond the supplied sample. Demo-mode success is never used as live evidence.
 
 ## 2. Problem statement and business context
 
@@ -242,17 +242,17 @@ Gold outcome distribution:
 |---|---:|---|
 | First-turn intent baseline | 300/300 (100%) | Offline classification on the supplied gold cases |
 | Multi-turn local state-machine simulation | 300/300 (100%) | Supplied transcripts passed local demo-adapter simulation |
-| Local automated tests | 17 passed | Local unit/API/flow/adapter checks |
-| Live TMS write verification | Not run | Requires reachable sandbox, tenant key and verified API contract |
+| Local automated tests | 18 passed | Local unit/API/flow/adapter/channel/regression checks |
+| Live TMS sandbox acceptance | 20/20 checks passed | Live reads, all write actions, idempotency, 429/`Retry-After`, lost-response reconciliation — `evals/SANDBOX_ACCEPTANCE.md` |
 
-These are results on the supplied dataset and local demo adapter. They are **not** production success rates, do not establish generalization to unseen customer language, and do not prove live TMS writes. The local simulation does not exercise actual sandbox 500s, real rate limits, live pincode serviceability or lost-response behavior.
+These are results on the supplied dataset (the two 300/300 rows) plus a live sandbox acceptance run against a real tenant key. They are **not** production success rates and do not establish generalization to unseen customer language. The local simulation still does not exercise sandbox behaviour; the separate acceptance run does, but only on hand-built scenarios, not the full 300-conversation replay.
 
 ### Evaluation still required
 
 - Replay the full conversation set through the required evaluation endpoints against the live sandbox.
 - Verify structured field accuracy and language/script match.
-- Verify each write action in the TMS shipment state.
-- Test duplicate submissions and lost-response recovery; duplicate reattempt count must remain zero.
+- ~~Verify each write action in the TMS shipment state.~~ Done 2026-12-26 — `evals/sandbox_acceptance.py`.
+- ~~Test duplicate submissions and lost-response recovery; duplicate reattempt count must remain zero.~~ Done 2026-12-26 — same key twice produced exactly one `REATTEMPT_SCHEDULED`; a lost response reconciled to success, a failed write was not.
 - Verify STOP suppression across separate AWBs for the same phone.
 - Verify the one-reminder limit and human escalation.
 - Measure contact SLA, verified rescue rate, reattempt delivery success, RTO movement and cost per verified rescue.
@@ -298,9 +298,9 @@ The brief's four-week RTO target is to move pilot brands from 31% to below 24%, 
 | Milestone | Status | Evidence / remaining work |
 |---|---|---|
 | M1 — Discovery and scope | Complete | Discovery note and this master document |
-| M2 — TMS integration | Partially implemented; live acceptance open | Adapter supports reliability patterns; verify live contract and run sandbox tests |
+| M2 — TMS integration | **Accepted 2026-12-26** | Adapter verified against the live sandbox contract: routes, auth, pagination, field mapping; `evals/sandbox_acceptance.py` 20/20 |
 | M3 — Multilingual conversation policy | Implemented for supplied pilot scope | Local 300-case baseline and simulation; expand unseen-phrase testing |
-| M4 — TMS write-back and timeline | Locally simulated; live acceptance open | Verify each write against real sandbox state |
+| M4 — TMS write-back and timeline | **Accepted 2026-12-26** | Every write action verified against real sandbox state, including idempotency and lost-response reconciliation |
 | M5 — Operations console | Implemented as pilot UI | Conduct operator usability review and validate operational permissions |
 | M6 — Safety and privacy controls | Implemented in pilot code; review required | Validate retention, access controls and deployed configuration |
 | Evaluation harness | Implemented locally | Run through live eval hooks and report TMS-verified outcomes |
@@ -374,11 +374,11 @@ For deployment, the project owner must connect/authorize the Render service and 
 1. Open the operations console and explain queue and metrics.
 2. Open `/chat` and use the local demo AWB `DLV-DEMO-001` only in demo mode.
 3. Role-play a customer who requests a prohibited Sunday slot; show the agent asking for a valid alternative instead of silently changing the date.
-4. Correct an address and show collection of house/flat, landmark and pincode; explain that live serviceability must be sandbox-verified.
+4. Correct an address and show collection of house/flat, landmark and pincode; live serviceability is sandbox-verified (`560038` serviceable, `560001` valid but not serviceable).
 5. Send STOP and show terminal opt-out.
 6. Open the case in operations, take over and send a human response.
 7. Show `/docs`, evaluation hooks, test results and the evaluation report.
-8. State clearly that local demo writes are simulated and live TMS acceptance is pending.
+8. State clearly that demo-mode writes are simulated, while live sandbox acceptance has passed (show `evals/SANDBOX_ACCEPTANCE.md`) and the full live replay of the 300 conversations is still pending.
 
 ### Suggested answer to the Sunday scheduling question
 

@@ -8,34 +8,35 @@ This checklist is the execution tracker. The full project context, architecture,
 ## Current verified status
 
 - [x] Repository contains the pilot application and supporting docs.
-- [x] Local automated tests: 17 passed.
+- [x] Local automated tests: 18 passed.
 - [x] Supplied 300-case first-turn intent baseline: 300/300.
 - [x] Supplied 300-case multi-turn local simulation: 300/300.
-- [ ] Live TMS integration verified.
-- [ ] Live sandbox write-back verified for every action.
-- [ ] Lost-response / duplicate-write test passed against live TMS.
+- [x] Live TMS integration verified. (2026-12-26, `evals/sandbox_acceptance.py`)
+- [x] Live sandbox write-back verified for every action.
+- [x] Lost-response / duplicate-write test passed against live TMS.
+- [ ] Replay of the 300 conversations through live evaluation hooks completed.
 - [ ] Render staging deployment completed.
 - [ ] Operator and customer-channel acceptance completed.
 - [ ] Production hardening completed.
 
 ## Priority 0 — Required to claim sandbox integration
 
-- [ ] Obtain current TMS sandbox OpenAPI/specification or documentation.
-- [ ] Confirm auth header and scheme.
-- [ ] Confirm NDR feed route, pagination and response schema.
-- [ ] Confirm shipment lookup route.
-- [ ] Confirm reattempt write route and payload.
-- [ ] Confirm address update route and payload.
-- [ ] Confirm prepaid/payment-mode route and payload.
-- [ ] Confirm RTO/refusal route and payload.
-- [ ] Confirm pincode serviceability route and response.
-- [ ] Configure verified routes and field mappings.
-- [ ] Create sandbox tenant; keep key outside Git and chat.
-- [ ] Verify each write against returned shipment state.
-- [ ] Test rate limit, Retry-After, transient errors and pagination.
-- [ ] Simulate lost response and prove idempotent recovery.
+- [x] Obtain current TMS sandbox OpenAPI/specification or documentation. (live docs host reached 2026-12-26)
+- [x] Confirm auth header and scheme. (`Authorization: Bearer <key>`)
+- [x] Confirm NDR feed route, pagination and response schema. (`GET /v1/ndr?page=&per_page=`, `{data,page,per_page,total,next_page}`)
+- [x] Confirm shipment lookup route. (`GET /v1/shipments/{awb}`)
+- [x] Confirm reattempt write route and payload. (`{date,slot,note?}`; Sunday and >+3 days → 422)
+- [x] Confirm address update route and payload. (non-serviceable pincode → 422 `NOT_SERVICEABLE`)
+- [x] Confirm prepaid/payment-mode route and payload. (`{"mode":"prepaid"}` — the previous `{"payment_mode":"PREPAID"}` was wrong)
+- [x] Confirm RTO/refusal route and payload.
+- [x] Confirm pincode serviceability route and response. (`{pincode,valid,serviceable}`)
+- [x] Configure verified routes and field mappings. (adapter fixes committed)
+- [x] Create sandbox tenant; keep key outside Git and chat. (keys are disposable tenants created per run; never committed — do not paste live keys into public issues or PRs)
+- [x] Verify each write against returned shipment state. (value-based reconciliation, not substring match)
+- [x] Test rate limit, Retry-After, transient errors and pagination. (429 with `Retry-After: 44` observed; adapter honours it up to 60s)
+- [x] Simulate lost response and prove idempotent recovery. (exactly one `REATTEMPT_SCHEDULED`; failed writes are not reported as reconciled)
 - [ ] Replay the complete 300 conversations through live evaluation hooks.
-- [ ] Save sanitized evidence and update evaluation report.
+- [x] Save sanitized evidence and update evaluation report. (`evals/SANDBOX_ACCEPTANCE.md`, `docs/TMS_SANDBOX_CHECKLIST.md`, `evals/REPORT.md`)
 
 ## Priority 1 — Staging deployment and operational readiness
 
@@ -79,7 +80,7 @@ This checklist is the execution tracker. The full project context, architecture,
 | Gate | Pass condition | Current status |
 |---|---|---|
 | Local technical | Local tests and supplied-data simulation pass | **Passed** |
-| TMS sandbox | Live reads/writes and reconciliation verified | **Open** |
+| TMS sandbox | Live reads/writes and reconciliation verified | **Passed** (2026-12-26, 20/20) |
 | Staging | Deployed and smoke-tested with secrets configured | **Open** |
 | Operations | Operator sign-off and escalation coverage | **Open** |
 | Production | Hardening, security, backup/restore and explicit approval | **Open** |

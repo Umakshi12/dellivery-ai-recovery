@@ -8,9 +8,20 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.2
+      # SQLite lives on the attached disk; without it every redeploy resets pilot state.
+      # Disks need a paid plan — see docs/DEPLOYMENT.md if you deploy on free.
       - key: DATABASE_PATH
         value: /var/data/dellivery.db
-    disk:
-      name: dellivery-data
-      mountPath: /var/data
-      sizeGB: 1
+      # Verified live sandbox contract (docs/TMS_SANDBOX_CHECKLIST.md).
+      - key: TMS_BASE_URL
+        value: https://d2fx6o52qv8n2b.cloudfront.net
+      # Eval hooks expose conversation data: keep off until the instance is private.
+      - key: ENABLE_EVAL_ENDPOINTS
+        value: "false"
+      - key: NDR_REMINDER_POLL_SECONDS
+        value: "30"
+      # Secrets — set in the Render dashboard, never in this file.
+      - key: TMS_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
