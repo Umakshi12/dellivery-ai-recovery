@@ -5,8 +5,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
+from dotenv import load_dotenv
+load_dotenv()  # local .env; Render/production env vars already set are never overridden
 from . import store
-from .agent import classify, extract_address, parse_day_slot, localized, is_yes, is_no, day_ok
+from .agent import classify, extract_address, parse_day_slot, localized, is_yes, is_no, day_ok, mentions_day
 from .tms import TMSClient
 from . import telegram_bot as tg
 
@@ -105,13 +107,15 @@ async def respond(cid,text):
         store.add_message(cid,"agent",msg); return [{"text":msg}]
     if pending=="reattempt" and not ctx.get("slot"):
         day,slot,offset=parse_day_slot(text)
-        t=text.lower()
-        day_words=["tomorrow","parso","day after tomorrow","today","aaj","kal","कल","परसों","आज","நாளை","நாளை மறுநாள்","இன்று"]
-        if any(x in t for x in day_words) or re.search(r"\b\d{1,2}\s*(?:days?|din|दिन)\b",t):
+        if mentions_day(text):
             ctx["day"]=day
         if slot:
             if not day_ok(ctx.get("day","")):
-                msg=localized(lang,"invalid")
+                # Day missing (customer gave only a time) or rejected (Sunday /
+                # out of range): ask again for a valid day and slot — the slot
+                # template states the rules — instead of a generic error.
+                ctx.pop("slot",None); ctx.pop("day",None); store.set_context(cid,ctx)
+                msg=localized(lang,"slot")
             else:
                 ctx["slot"]=slot; store.set_context(cid,ctx); msg=localized(lang,"confirm",day=ctx["day"],slot=slot)
             store.add_message(cid,"agent",msg); return [{"text":msg}]
@@ -124,9 +128,14 @@ async def respond(cid,text):
         store.add_message(cid,"agent",msg); return [{"text":msg}]
     if intent=="reattempt":
         day,slot,offset=parse_day_slot(text)
+        has_day=mentions_day(text)
         if not slot:
-            ctx.update(pending_action="reattempt",day=day); store.set_context(cid,ctx); msg=localized(lang,"slot")
-        elif not day_ok(day): msg=localized(lang,"invalid")
+            ctx.update(pending_action="reattempt",day=day if has_day else None); store.set_context(cid,ctx); msg=localized(lang,"slot")
+        elif not has_day or not day_ok(day):
+            # Slot without a named day, or a Sunday / out-of-range day: ask for
+            # a valid day and slot rather than defaulting the date to today.
+            ctx.update(pending_action="reattempt",day=None,slot=None); store.set_context(cid,ctx)
+            msg=localized(lang,"slot")
         else:
             ctx.update(pending_action="reattempt",day=day,slot=slot); store.set_context(cid,ctx); msg=localized(lang,"confirm",day=day,slot=slot)
         store.update_conversation(cid,state="AWAITING_CONFIRMATION"); store.add_message(cid,"agent",msg); return [{"text":msg}]
@@ -147,7 +156,7 @@ async def respond(cid,text):
                 if not day_ok(day):
                     # Never write an out-of-range or Sunday re-attempt, even if confirmed.
                     ctx.pop("day",None); ctx.pop("slot",None); store.set_context(cid,ctx)
-                    msg=localized(lang,"invalid"); store.add_message(cid,"agent",msg); return [{"text":msg}]
+                    msg=localized(lang,"slot"); store.add_message(cid,"agent",msg); return [{"text":msg}]
                 await write_action(row,"reattempt",{"date":day,"slot":slot},f"{awb}:reattempt:{day}:{slot}")
                 store.update_conversation(cid,status="resolved",state="RESOLVED"); msg=localized(lang,"done",day=day,slot=slot)
             elif pending=="address":
@@ -161,7 +170,8 @@ async def respond(cid,text):
                     await write_action(row,"address",addr,f"{awb}:address:{key}")
                     store.update_conversation(cid,status="resolved",state="RESOLVED"); msg=localized(lang,"address_done")
             elif pending=="prepaid":
-                await write_action(row,"prepaid",{"payment_mode":"PREPAID"},awb+":prepaid")
+                # Sandbox schema: {"mode":"prepaid"} - {"payment_mode":"PREPAID"} is rejected with BAD_MODE.
+                await write_action(row,"prepaid",{"mode":"prepaid"},awb+":prepaid")
                 store.update_conversation(cid,status="resolved",state="RESOLVED")
                 msg=localized(lang,"prepaid_done")
             elif pending=="rto":
@@ -409,4 +419,197 @@ document.getElementById('awb').addEventListener('keydown',e=>{if(e.key==='Enter'
 
 @app.get("/",response_class=HTMLResponse)
 def dashboard():
-    return "<html><body><h1>Dellivery NDR Recovery</h1><p><a href='/chat'>Customer chat</a> | <a href='/docs'>API docs</a></p><div id='metrics'></div><table id='cases'></table><script>async function load(){let m=await fetch('/api/ops/metrics').then(r=>r.json());metrics.innerText='NDRs '+m.total+' · Contacted '+m.contacted+' · Resolved '+m.resolved+' · Rescued '+m.rescued_pct+'%';let a=await fetch('/api/ops/conversations').then(r=>r.json());cases.innerHTML=a.map(x=>'<tr><td>'+x.awb+'</td><td>'+x.brand+'</td><td>'+x.status+'</td><td><a href=/api/ops/conversations/'+x.id+'>View JSON</a></td></tr>').join('')}load();setInterval(load,8000)</script></body></html>"
+    return """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dellivery · Operations console</title>
+<style>
+:root{--bg:#0b141a;--panel:#111b21;--panel2:#182229;--line:#22323d;--txt:#e9edef;--dim:#8696a0;--green:#00a884;--blue:#53bdeb;--amber:#e8a33d;--red:#ef6c6c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:13px 22px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:15px;margin:0;font-weight:600}
+header .sub{color:var(--dim);font-size:12px}
+nav{margin-left:auto}
+nav a{color:var(--dim);text-decoration:none;margin-left:16px;font-size:13px}
+nav a:hover{color:var(--txt)}
+#banner{display:none;background:#3a1d22;color:#ffb4b4;padding:8px 22px;font-size:13px;border-bottom:1px solid var(--line)}
+.wrap{display:grid;grid-template-columns:minmax(380px,520px) minmax(420px,1fr);gap:16px;padding:16px 22px;max-width:1500px;margin:0 auto}
+.cards{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card .k{color:var(--dim);font-size:10px;text-transform:uppercase;letter-spacing:.8px}
+.card .v{font-size:24px;font-weight:600;margin-top:3px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-height:440px;max-height:calc(100vh - 250px);overflow:hidden}
+.ptitle{padding:11px 14px;border-bottom:1px solid var(--line);font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--dim);display:flex;gap:8px;align-items:center}
+.chips{display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--line)}
+.chip{background:var(--panel2);border:1px solid var(--line);color:var(--dim);border-radius:999px;padding:4px 11px;font-size:12px;cursor:pointer}
+.chip.on{background:#0d3b31;border-color:var(--green);color:#7ee6cd}
+.search{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:8px 10px;margin-top:8px}
+.list{overflow-y:auto;flex:1}
+.row{display:flex;gap:10px;align-items:center;padding:11px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+.row:hover{background:var(--panel2)}
+.row.on{background:#0d2b34;box-shadow:inset 3px 0 0 var(--blue)}
+.row .main{flex:1;min-width:0}
+.row .awb{font-weight:600;font-size:13px}
+.row .meta{color:var(--dim);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .side{text-align:right;font-size:11px;color:var(--dim);white-space:nowrap}
+.pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.4px}
+.pill.active{background:#0f3a52;color:#8fd7ff}
+.pill.resolved{background:#0d3b31;color:#7ee6cd}
+.pill.human_review{background:#3d2f14;color:#ffd28f}
+.pill.opted_out,.pill.closed{background:#3a1d22;color:#ffb4b4}
+.empty{padding:34px 18px;text-align:center;color:var(--dim);font-size:13px}
+.dhead{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dhead .awb{font-size:16px;font-weight:600}
+.meta{display:flex;flex-wrap:wrap;gap:6px;padding:9px 14px;border-bottom:1px solid var(--line)}
+.meta div{background:var(--panel2);border-radius:999px;padding:4px 11px;font-size:12px;display:flex;gap:6px;align-items:baseline;min-width:0}
+.meta .k{color:var(--dim);font-size:9.5px;text-transform:uppercase;letter-spacing:.6px;white-space:nowrap}
+.meta .v{font-size:12px;overflow-wrap:anywhere}
+.msgs{flex:1;min-height:170px;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:#0a1013}
+.bub{max-width:78%;padding:8px 11px;border-radius:10px;font-size:13.5px;white-space:pre-wrap;word-break:break-word}
+.bub.in{background:var(--panel2);align-self:flex-start;border-top-left-radius:3px}
+.bub.out{background:#073b31;align-self:flex-end;border-top-right-radius:3px}
+.bub .t{display:block;font-size:10px;color:var(--dim);margin-top:4px;text-align:right}
+.tl{border-top:1px solid var(--line);padding:8px 14px;max-height:110px;overflow-y:auto;font-size:12px;color:var(--dim);flex-shrink:0}
+.tl b{color:var(--txt);font-weight:600}
+.hint{font-size:12px;color:var(--dim);padding:0 14px 10px;flex-shrink:0}
+.composer{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);background:var(--panel)}
+.composer textarea{flex:1;resize:none;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:9px 10px;font:inherit;min-height:38px;max-height:110px}
+.composer button{background:var(--green);border:0;border-radius:8px;color:#04211b;font-weight:600;padding:0 16px;cursor:pointer}
+.composer button:disabled{background:var(--panel2);color:var(--dim);cursor:not-allowed}
+.btn{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 13px;font-size:13px;cursor:pointer}
+.btn.take{border-color:var(--amber);color:#ffd28f}
+.btn.resume{border-color:var(--green);color:#7ee6cd}
+@media(max-width:859px){.wrap{grid-template-columns:1fr}.panel{max-height:60vh}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Dellivery <span style="color:var(--dim);font-weight:400">·</span> Operations console</h1>
+  <span class="sub" id="stamp"></span>
+  <nav><a href="/chat">Customer chat</a><a href="/docs">API docs</a><a href="/health">Health</a></nav>
+</header>
+<div id="banner"></div>
+<div class="wrap">
+  <div class="cards" id="cards"></div>
+
+  <section class="panel">
+    <div class="ptitle">Conversations <span id="count" style="margin-left:auto;text-transform:none;letter-spacing:0"></span></div>
+    <div class="chips" id="chips"></div>
+    <input class="search" id="q" placeholder="Search AWB or brand…" style="margin:0;border-left:0;border-right:0;border-top:0;border-radius:0;background:var(--panel)">
+    <div class="list" id="list"><div class="empty">Loading…</div></div>
+  </section>
+
+  <section class="panel" id="detail">
+    <div class="empty" style="margin:auto">Select a conversation to see the transcript, timeline and takeover controls.</div>
+  </section>
+</div>
+<script>
+let filter="all", q="", openId=null, rows=[], busy=false;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const rel=iso=>{if(!iso)return"";const s=(Date.now()-new Date(iso).getTime())/1000;
+  if(s<60)return Math.max(0,s|0)+"s ago";if(s<3600)return (s/60|0)+"m ago";if(s<86400)return (s/3600|0)+"h ago";return (s/86400|0)+"d ago"};
+const clock=iso=>iso?new Date(iso).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"";
+const api=async(url,opts)=>{const r=await fetch(url,opts);if(!r.ok){let d="";try{d=(await r.json()).detail||""}catch(e){}
+  throw new Error((r.status+" "+r.statusText+(d?" — "+d:"")).trim())}return r.json()};
+const post=(url,body)=>api(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+const banner=msg=>{const b=$("banner");if(!msg){b.style.display="none";return}b.style.display="block";b.textContent=msg};
+
+async function loadMetrics(){
+  const m=await api("/api/ops/metrics");
+  const cards=[["NDR conversations",m.total],["Contacted",m.contacted],["Resolved",m.resolved],
+    ["Rescued",m.rescued_pct+"%"],["Human review",m.human_review],["Opted out",m.opted_out]];
+  $("cards").innerHTML=cards.map(c=>'<div class="card"><div class="k">'+c[0]+'</div><div class="v">'+c[1]+"</div></div>").join("");
+}
+async function loadList(){
+  rows=await api("/api/ops/conversations");
+  renderList();renderCount();
+}
+function renderCount(){$("count").textContent=rows.length+" total"}
+function renderList(){
+  const vis=rows.filter(r=>(filter==="all"||r.status===filter)&&
+    (!q||(r.awb||"").toLowerCase().includes(q)||(r.brand||"").toLowerCase().includes(q)));
+  $("count").textContent=vis.length+(vis.length===rows.length?" total":" of "+rows.length);
+  if(!vis.length){$("list").innerHTML='<div class="empty">No conversations match.</div>';return}
+  $("list").innerHTML=vis.map(r=>
+    '<div class="row'+(r.id===openId?" on":"")+'" data-id="'+r.id+'" role="button" tabindex="0" aria-pressed="'+(r.id===openId)+'">'+
+      '<div class="main"><div class="awb">'+esc(r.awb)+'</div>'+
+      '<div class="meta">'+esc(r.brand||"—")+' · '+esc(r.language||"—")+' · '+esc(r.reason||"—")+
+      (r.human_takeover?' · <span style="color:var(--amber)">operator</span>':"")+'</div></div>'+
+      '<div class="side"><span class="pill '+esc(r.status)+'">'+esc(r.status)+'</span><br>'+rel(r.updated_at)+'</div>'+
+    '</div>').join("");
+  $("list").querySelectorAll(".row").forEach(el=>{
+    el.onclick=()=>openConv(el.dataset.id);
+    el.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openConv(el.dataset.id)}};
+  });
+}
+function renderChips(){
+  const opts=["all","active","resolved","human_review","opted_out","closed"];
+  $("chips").innerHTML=opts.map(o=>'<span class="chip'+(o===filter?" on":"")+'" data-f="'+o+'" role="button" tabindex="0" aria-pressed="'+(o===filter)+'">'+o.replace("_"," ")+"</span>").join("");
+  $("chips").querySelectorAll(".chip").forEach(el=>{
+    const pick=()=>{filter=el.dataset.f;renderChips();renderList()};
+    el.onclick=pick;
+    el.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();pick()}};
+  });
+}
+async function openConv(id){
+  openId=id;renderList();
+  try{const d=await api("/api/ops/conversations/"+id);renderDetail(d)}catch(e){banner(e.message)}
+}
+function renderDetail(d){
+  const c=d.conversation;
+  const takeover=!!c.human_takeover;
+  $("detail").innerHTML=
+    '<div class="dhead"><span class="awb">'+esc(c.awb)+'</span>'+
+      '<span class="pill '+esc(c.status)+'">'+esc(c.status)+'</span>'+
+      '<span style="color:var(--dim);font-size:12px">'+esc(c.brand||"")+' · state '+esc(c.state||"—")+'</span>'+
+      '<button class="btn '+(takeover?"resume":"take")+'" id="tbtn" style="margin-left:auto">'+
+        (takeover?"Resume automation":"Take over")+'</button></div>'+
+    '<div class="meta">'+
+      '<div><div class="k">Language</div><div class="v">'+esc(c.language||"—")+'</div></div>'+
+      '<div><div class="k">Reason</div><div class="v">'+esc(c.reason||"—")+'</div></div>'+
+      '<div><div class="k">NDR id</div><div class="v">'+esc(c.ndr_id||"—")+'</div></div>'+
+      '<div><div class="k">Updated</div><div class="v">'+rel(c.updated_at)+'</div></div>'+
+    '</div>'+
+    '<div class="msgs" id="msgs">'+(d.messages.length?d.messages.map(m=>
+        '<div class="bub '+(m.role==="customer"?"in":"out")+'">'+esc(m.text)+
+        '<span class="t">'+(m.role==="customer"?"customer":"agent")+' · '+clock(m.created_at)+'</span></div>').join("")
+      :'<div class="empty">No messages yet.</div>')+'</div>'+
+    '<div class="tl">'+(d.timeline.length?d.timeline.map(t=>
+        '<div><b>'+esc(t.event)+'</b> · '+esc(t.detail||"")+' <span style="float:right">'+rel(t.created_at)+'</span></div>').join("")
+      :'<div>No timeline events.</div>')+'</div>'+
+    '<div class="hint">'+(takeover
+      ? "Operator mode: replies below go to the customer (Telegram too, when enabled); the agent stays silent."
+      : "Automation is handling this conversation. Take over to reply yourself.")+'</div>'+
+    '<div class="composer"><textarea id="reply" placeholder="'+(takeover?"Reply as Dellivery operations…":"Enable takeover to reply")+'"'+(takeover?"":" disabled")+'></textarea>'+
+    '<button id="send"'+(takeover?"":" disabled")+'>Send</button></div>';
+  const box=$("msgs");box.scrollTop=box.scrollHeight;
+  $("tbtn").onclick=async()=>{
+    try{await post("/api/ops/conversations/"+c.id+"/takeover",{enabled:!takeover});await openConv(c.id);await loadList()}
+    catch(e){banner(e.message)}
+  };
+  const send=async()=>{
+    const ta=$("reply"),text=ta.value.trim();if(!text)return;
+    try{ta.disabled=true;$("send").disabled=true;
+      await post("/api/ops/conversations/"+c.id+"/messages",{text});
+      await openConv(c.id)}catch(e){banner(e.message);ta.disabled=false;$("send").disabled=false}
+  };
+  if(takeover){$("send").onclick=send;
+    $("reply").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}})}
+}
+async function refresh(){
+  try{await Promise.all([loadMetrics(),loadList()]);
+    banner("");
+    if(openId&&!busy&&!["TEXTAREA","INPUT"].includes(document.activeElement.tagName)){
+      busy=true;try{await openConv(openId)}finally{busy=false}}
+    $("stamp").textContent="updated "+new Date().toLocaleTimeString();
+  }catch(e){banner("API unreachable: "+e.message)}
+}
+$("q").addEventListener("input",e=>{q=e.target.value.trim().toLowerCase();renderList()});
+renderChips();refresh();setInterval(refresh,8000);
+</script>
+</body>
+</html>"""

@@ -108,6 +108,19 @@ def day_ok(day: str) -> bool:
     t = business_today()
     return t <= d <= t + timedelta(days=3) and d.weekday() != 6
 
+DAY_WORDS = ["tomorrow", "parso", "day after tomorrow", "today", "aaj", "kal",
+             "कल", "परसों", "आज", "நாளை", "நாளை மறுநாள்", "இன்று"]
+
+def mentions_day(text: str) -> bool:
+    """Did the customer actually name a day?
+
+    parse_day_slot() defaults to today, which must never be mistaken for a day
+    the customer asked for: scheduling today because they said only 'morning'
+    would be silently choosing a date for them.
+    """
+    t = text.lower()
+    return any(x in t for x in DAY_WORDS) or bool(re.search(r"\b\d{1,2}\s*(?:days?|din|दिन)\b", t))
+
 def parse_day_slot(text: str, today: date | None = None):
     t=text.lower(); today=today or business_today()
     offset = 0
