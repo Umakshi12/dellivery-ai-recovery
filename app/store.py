@@ -12,7 +12,8 @@ def init():
   CREATE TABLE IF NOT EXISTS timeline(id INTEGER PRIMARY KEY AUTOINCREMENT, awb TEXT, conversation_id TEXT, event TEXT, detail TEXT, created_at TEXT);
   CREATE TABLE IF NOT EXISTS operations(operation_id TEXT PRIMARY KEY, awb TEXT, action TEXT, status TEXT, result TEXT, created_at TEXT);
   CREATE TABLE IF NOT EXISTS optouts(phone_hash TEXT PRIMARY KEY, created_at TEXT);
-  CREATE TABLE IF NOT EXISTS brand_configs(brand TEXT PRIMARY KEY, config TEXT NOT NULL, updated_at TEXT);""")
+  CREATE TABLE IF NOT EXISTS brand_configs(brand TEXT PRIMARY KEY, config TEXT NOT NULL, updated_at TEXT);
+  CREATE TABLE IF NOT EXISTS telegram_links(chat_id TEXT PRIMARY KEY, conversation_id TEXT, awb TEXT, created_at TEXT);""")
   cols={r['name'] for r in c.execute('PRAGMA table_info(conversations)')}
   if 'phone_hash' not in cols: c.execute('ALTER TABLE conversations ADD COLUMN phone_hash TEXT')
 
@@ -23,9 +24,15 @@ def add_message(cid,role,text):
  # Persist a useful transcript without raw phone, street address or pincode data.
  import re
  safe=text
- if re.search(r'(?i)(flat|house|plot|door|address|pincode|pin\s*[:#-]?\s*\d|पता|पिनकोड|முகவரி|பின்கோடு)',text) or re.search(r'(?<!\d)\d{5,6}(?!\d)',text):
-  safe='[CUSTOMER ADDRESS DETAILS REDACTED]' if role=='customer' else '[ADDRESS CONFIRMATION REDACTED]'
- else: safe=re.sub(r'(?<!\d)(?:\+?91[- ]?)?[6-9]\d{9}(?!\d)','[PHONE]',safe)
+ addr_like=bool(re.search(r'(?i)(flat|house|plot|door|address|pincode|pin\s*[:#-]?\s*\d|पता|पिनकोड|முகவரி|பின்கோடு)',text) or re.search(r'(?<!\d)\d{5,6}(?!\d)',text))
+ if role=='customer' and addr_like:
+  safe='[CUSTOMER ADDRESS DETAILS REDACTED]'
+ elif role=='agent' and re.search(r'(?<!\d)\d{5,6}(?!\d)',text):
+  # Agent text echoing customer data (address confirmation) carries PII; canned copy does not.
+  safe='[ADDRESS CONFIRMATION REDACTED]'
+ else:
+  safe=re.sub(r'(?<!\d)(?:\+?91[- ]?)?[6-9]\d{9}(?!\d)','[PHONE]',safe)
+  safe=re.sub(r'(?<!\d)\d{5,6}(?!\d)','[PIN]',safe)
  now=datetime.now(timezone.utc).isoformat()
  with lock,conn() as c:
   row=c.execute('SELECT awb FROM conversations WHERE id=?',(cid,)).fetchone()
@@ -72,3 +79,20 @@ def save_brand_config(brand,config):
  with lock,conn() as c: c.execute('INSERT OR REPLACE INTO brand_configs VALUES(?,?,?)',(brand,json.dumps(config,ensure_ascii=False),datetime.now(timezone.utc).isoformat()))
 def get_brand_configs():
  with conn() as c: return {r['brand']:json.loads(r['config']) for r in c.execute('SELECT * FROM brand_configs')}
+
+# --- Telegram channel links -------------------------------------------------
+def tg_link(chat_id):
+ with conn() as c:
+  r=c.execute('SELECT * FROM telegram_links WHERE chat_id=?',(str(chat_id),)).fetchone(); return dict(r) if r else None
+
+def tg_link_by_conversation(cid):
+ with conn() as c:
+  r=c.execute('SELECT * FROM telegram_links WHERE conversation_id=?',(cid,)).fetchone(); return dict(r) if r else None
+
+def tg_save(chat_id,conversation_id=None,awb=None):
+ now=datetime.now(timezone.utc).isoformat()
+ with lock,conn() as c:
+  c.execute('INSERT OR REPLACE INTO telegram_links(chat_id,conversation_id,awb,created_at) VALUES(?,?,?,?)',(str(chat_id),conversation_id,awb,now))
+
+def tg_delete(chat_id):
+ with lock,conn() as c: c.execute('DELETE FROM telegram_links WHERE chat_id=?',(str(chat_id),))

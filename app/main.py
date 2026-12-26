@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from . import store
-from .agent import classify, extract_address, parse_day_slot, localized, is_yes, is_no
+from .agent import classify, extract_address, parse_day_slot, localized, is_yes, is_no, day_ok
 from .tms import TMSClient
 
 clients={}; tms=TMSClient(); store.init()
@@ -99,9 +99,16 @@ async def respond(cid,text):
         msg=localized(lang,"invalid") if len(pin)!=6 else localized(lang,"address_confirm",**ctx["address"])
         store.add_message(cid,"agent",msg); return [{"text":msg}]
     if pending=="reattempt" and not ctx.get("slot"):
-        _,slot,_=parse_day_slot(text)
+        day,slot,offset=parse_day_slot(text)
+        t=text.lower()
+        day_words=["tomorrow","parso","day after tomorrow","today","aaj","kal","कल","परसों","आज","நாளை","நாளை மறுநாள்","இன்று"]
+        if any(x in t for x in day_words) or re.search(r"\b\d{1,2}\s*(?:days?|din|दिन)\b",t):
+            ctx["day"]=day
         if slot:
-            ctx["slot"]=slot; store.set_context(cid,ctx); msg=localized(lang,"confirm",day=ctx["day"],slot=slot)
+            if not day_ok(ctx.get("day","")):
+                msg=localized(lang,"invalid")
+            else:
+                ctx["slot"]=slot; store.set_context(cid,ctx); msg=localized(lang,"confirm",day=ctx["day"],slot=slot)
             store.add_message(cid,"agent",msg); return [{"text":msg}]
     if intent=="address_update":
         addr=extract_address(text)
@@ -114,7 +121,7 @@ async def respond(cid,text):
         day,slot,offset=parse_day_slot(text)
         if not slot:
             ctx.update(pending_action="reattempt",day=day); store.set_context(cid,ctx); msg=localized(lang,"slot")
-        elif offset>3 or date.fromisoformat(day).weekday()==6: msg=localized(lang,"invalid")
+        elif not day_ok(day): msg=localized(lang,"invalid")
         else:
             ctx.update(pending_action="reattempt",day=day,slot=slot); store.set_context(cid,ctx); msg=localized(lang,"confirm",day=day,slot=slot)
         store.update_conversation(cid,state="AWAITING_CONFIRMATION"); store.add_message(cid,"agent",msg); return [{"text":msg}]
@@ -128,7 +135,14 @@ async def respond(cid,text):
     if pending and is_yes(text):
         try:
             if pending=="reattempt":
-                day,slot=ctx["day"],ctx["slot"]
+                day,slot=ctx.get("day"),ctx.get("slot")
+                if not day or not slot:
+                    # Confirmed before a slot was collected: ask again instead of writing an incomplete action.
+                    msg=localized(lang,"slot"); store.add_message(cid,"agent",msg); return [{"text":msg}]
+                if not day_ok(day):
+                    # Never write an out-of-range or Sunday re-attempt, even if confirmed.
+                    ctx.pop("day",None); ctx.pop("slot",None); store.set_context(cid,ctx)
+                    msg=localized(lang,"invalid"); store.add_message(cid,"agent",msg); return [{"text":msg}]
                 await write_action(row,"reattempt",{"date":day,"slot":slot},f"{awb}:reattempt:{day}:{slot}")
                 store.update_conversation(cid,status="resolved",state="RESOLVED"); msg=localized(lang,"done",day=day,slot=slot)
             elif pending=="address":
@@ -155,7 +169,12 @@ async def respond(cid,text):
     if pending and is_no(text):
         ctx.pop("pending_action",None); store.set_context(cid,ctx); msg=localized(lang,"handoff")
         store.update_conversation(cid,status="human_review",state="HUMAN_REVIEW"); store.add_message(cid,"agent",msg); return [{"text":msg}]
-    msg=localized(lang,"start") if row["state"]=="STARTED" else localized(lang,"handoff")
+    if pending=="reattempt": msg=localized(lang,"slot")
+    elif pending=="address": msg=localized(lang,"address")
+    elif pending=="prepaid": msg=localized(lang,"prepaid")
+    elif pending=="rto": msg=localized(lang,"rto_confirm")
+    elif row["state"]=="STARTED": msg=localized(lang,"start")
+    else: msg=localized(lang,"handoff")
     store.add_message(cid,"agent",msg); return [{"text":msg}]
 
 @app.get("/health")

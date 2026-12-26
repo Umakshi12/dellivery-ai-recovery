@@ -96,8 +96,20 @@ def reply(lang: str, key: str) -> str:
 def localized(lang: str, key: str, **kwargs) -> str:
     return reply(lang,key).format(**kwargs)
 
+def business_today():
+    return date.fromisoformat(os.getenv('BUSINESS_DATE')) if os.getenv('BUSINESS_DATE') else date.today()
+
+def day_ok(day: str) -> bool:
+    """Re-attempts run today through +3 days and never on a Sunday."""
+    try:
+        d = date.fromisoformat(day)
+    except (TypeError, ValueError):
+        return False
+    t = business_today()
+    return t <= d <= t + timedelta(days=3) and d.weekday() != 6
+
 def parse_day_slot(text: str, today: date | None = None):
-    t=text.lower(); today=today or (date.fromisoformat(os.getenv('BUSINESS_DATE')) if os.getenv('BUSINESS_DATE') else date.today())
+    t=text.lower(); today=today or business_today()
     offset = 0
     if any(x in t for x in ["day after tomorrow","parso","परसों","நாளை மறுநாள்"]): offset=2
     elif any(x in t for x in ["tomorrow","kal","कल","நாளை"]): offset=1
