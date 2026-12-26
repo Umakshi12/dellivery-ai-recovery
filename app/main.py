@@ -123,7 +123,7 @@ async def respond(cid,text):
         msg=localized(lang,"prepaid"); store.add_message(cid,"agent",msg); return [{"text":msg}]
     if intent=="rto":
         ctx["pending_action"]="rto"; store.set_context(cid,ctx); store.update_conversation(cid,state="AWAITING_CONFIRMATION")
-        msg="I understand. Confirm return to origin?" if lang=="en" else localized(lang,"rto")
+        msg=localized(lang,"rto_confirm")
         store.add_message(cid,"agent",msg); return [{"text":msg}]
     if pending and is_yes(text):
         try:
@@ -140,11 +140,11 @@ async def respond(cid,text):
                 else:
                     key=hashlib.sha256(json.dumps(addr,sort_keys=True).encode()).hexdigest()[:12]
                     await write_action(row,"address",addr,f"{awb}:address:{key}")
-                    store.update_conversation(cid,status="resolved",state="RESOLVED"); msg=localized(lang,"done",day="address",slot="updated")
+                    store.update_conversation(cid,status="resolved",state="RESOLVED"); msg=localized(lang,"address_done")
             elif pending=="prepaid":
                 await write_action(row,"prepaid",{"payment_mode":"PREPAID"},awb+":prepaid")
                 store.update_conversation(cid,status="resolved",state="RESOLVED")
-                msg="Your payment mode has been switched to prepaid. The TMS will provide the payment link." if lang=="en" else localized(lang,"done",day="payment",slot="updated")
+                msg=localized(lang,"prepaid_done")
             elif pending=="rto":
                 await write_action(row,"rto",{"reason":"customer_refused"},awb+":rto")
                 store.update_conversation(cid,status="resolved",state="RESOLVED"); msg=localized(lang,"rto")
