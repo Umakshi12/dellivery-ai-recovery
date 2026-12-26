@@ -42,7 +42,8 @@ class TMSClient:
                 try:
                     r=await client.request(method,self.base+path,headers=headers,params=params,json=payload)
                     if r.status_code==429:
-                        await asyncio.sleep(min(float(r.headers.get('Retry-After','2')),30))
+                        # The sandbox sends Retry-After up to ~50s; honour it instead of capping at 30.
+                        await asyncio.sleep(min(float(r.headers.get('Retry-After','2')),60))
                         if attempt==4: break
                         continue
                     if r.status_code>=500:
@@ -55,27 +56,59 @@ class TMSClient:
     async def get_ndr(self, awb=None):
         page=1; out=[]
         while True:
-            data=await self.request('GET',self.paths['ndr'],params={'page':page,'limit':50,**({'awb':awb} if awb else {})})
-            rows=data if isinstance(data,list) else data.get('items',data.get('data',data.get('results',[])))
+            data=await self.request('GET',self.paths['ndr'],params={'page':page,'per_page':50,**({'awb':awb} if awb else {})})
+            rows=data if isinstance(data,list) else data.get('data',data.get('items',data.get('results',[])))
             if isinstance(rows,dict): rows=rows.get('items',[])
             out.extend(rows or [])
-            nxt=data.get('next') if isinstance(data,dict) else None
-            if not rows or (not nxt and len(rows)<50): break
+            if not rows: break
+            if isinstance(data,dict):
+                nxt=data.get('next_page')
+                if nxt is None and 'next_page' not in data: nxt=data.get('next')
+                if not nxt: break
             page+=1
             if page>1000: break
         if awb: return next((x for x in out if x.get('awb')==awb),None)
         return out
     async def get_shipment(self,awb): return await self.request('GET',self.paths['shipment'].format(awb=awb))
     async def check_pincode(self,pincode): return await self.request('GET',self.paths['pincode'].format(pincode=pincode))
+    def _reconciled(self, action, state, payload):
+        """Value-based check: only a real state change counts as success.
+
+        Substring matching on the shipment body is unsafe - the keys
+        "address", "payment_mode" and "opted_out" are present on every
+        shipment, so a naive fingerprint would confirm writes that never
+        happened. Verified against the live sandbox contract.
+        """
+        st = state or {}
+        timeline = " ".join(f"{t.get('event','')} {t.get('detail','')}" for t in st.get('timeline') or []).lower()
+        if action == 'reattempt':
+            na = st.get('next_attempt') or {}
+            return bool(na) and (not payload.get('date') or na.get('date') == payload.get('date'))
+        if action == 'address':
+            addr = st.get('address') or {}
+            return 'address_updated' in timeline or (
+                payload.get('pincode') and addr.get('pincode') == payload.get('pincode')
+                and payload.get('line1') and addr.get('line1') == payload.get('line1'))
+        if action == 'prepaid':
+            return str(st.get('payment_mode','')).upper().startswith('PREPAID') or bool(st.get('payment_link'))
+        if action == 'rto':
+            return str(st.get('status','')).upper() == 'RTO_CONFIRMED' or 'rto_confirmed' in timeline
+        if action == 'optout':
+            return st.get('opted_out') is True
+        return False
+
     async def write(self,action,awb,payload,operation_id):
         key=hashlib.sha256(f'{awb}:{action}:{operation_id}'.encode()).hexdigest()
         try: return await self.request('POST',self.paths[action].format(awb=awb),payload=payload,idem=key)
-        except Exception:
+        except Exception as exc:
+            # A definitive 4xx (bad date, Sunday, not serviceable) is not ambiguous:
+            # the write did not happen, so surface it without a reconciliation read.
+            status=getattr(getattr(exc,'response',None),'status_code',None)
+            if status is not None and 400 <= status < 500: raise
             # A lost response is ambiguous. Reconcile state before considering any retry.
             try:
-                state=await self.get_shipment(awb); body=json.dumps(state).lower()
-                fingerprints={'reattempt':['reattempt','rescheduled','delivery_date'],'address':['address'],'prepaid':['prepaid','payment_mode'],'rto':['rto','return_to_origin'],'optout':['opt_out','opted_out']}
-                if any(x in body for x in fingerprints.get(action,[])):
+                state=await self.get_shipment(awb)
+                if self._reconciled(action,state,payload):
                     return {'verified_by_reconciliation':True,'shipment':state}
             except Exception: pass
             raise
