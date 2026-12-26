@@ -7,3 +7,10 @@ data/*
 !data/.gitkeep
 evals/report.json
 evals/simulation_report.json
+# Pilot pack files (client material; the JSONL data contains customer PII).
+# The brief requires these never reach the public repository.
+README_1.md
+client_brief.md
+kickoff_transcript.md
+ndr_events.jsonl
+sample_conversations.jsonl
