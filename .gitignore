@@ -1,0 +1,9 @@
+.env
+*.db
+__pycache__/
+.pytest_cache/
+.venv/
+data/*
+!data/.gitkeep
+evals/report.json
+evals/simulation_report.json
