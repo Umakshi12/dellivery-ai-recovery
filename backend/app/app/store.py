@@ -37,7 +37,8 @@ def create_conversation(awb,ndr,language='en'):
  hash_secret=os.getenv('OPTOUT_HASH_SECRET') or os.getenv('TMS_API_KEY') or 'local-development-only-change-me'
  phone_hash=hmac.new(hash_secret.encode(),str(phone).encode(),hashlib.sha256).hexdigest() if phone else None
  with lock,conn() as c:
-  opted=bool(phone_hash and c.execute('SELECT 1 FROM optouts WHERE phone_hash=?',(phone_hash,)).fetchone())
+  legacy_hash=hashlib.sha256(str(phone).encode()).hexdigest() if phone else None
+  opted=bool(phone_hash and c.execute('SELECT 1 FROM optouts WHERE phone_hash IN (?,?)',(phone_hash,legacy_hash)).fetchone())
   c.execute('INSERT INTO conversations(id,awb,ndr_id,brand,language,reason,status,state,context,phone_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(cid,awb,ndr.get('ndr_id'),ndr.get('brand'),language,'[REDACTED]' if ndr.get('reason_code') is None else ndr.get('reason_code'),'opted_out' if opted else 'active','OPTED_OUT' if opted else 'STARTED','{}',phone_hash,now,now))
  return cid
 
