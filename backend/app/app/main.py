@@ -4,7 +4,8 @@ from datetime import date, datetime, timezone
 from statistics import median
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Header
-from fastapi.responses import HTMLResponse\nfrom fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 load_dotenv()  # local .env; Render/production env vars already set are never overridden
@@ -22,14 +23,17 @@ async def reminder_worker():
         await asyncio.sleep(int(os.getenv("NDR_REMINDER_POLL_SECONDS","30")))
 @asynccontextmanager
 async def lifespan(app):
-    await workflow_startup()\n    task=asyncio.create_task(reminder_worker())
+    await workflow_startup()
+    task=asyncio.create_task(reminder_worker())
     poll=None
     if tg.enabled(): poll=asyncio.create_task(tg.polling_loop())
     try: yield
     finally:
         task.cancel()
-        if poll: poll.cancel()\n        await workflow_shutdown()
-app=FastAPI(title="Dellivery AI Recovery",version="1.0.0",lifespan=lifespan)\napp.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in os.getenv("CORS_ORIGINS","http://localhost:5173").split(",") if x.strip()], allow_credentials=False, allow_methods=["GET","POST","PUT","OPTIONS"], allow_headers=["Content-Type","Authorization"])
+        if poll: poll.cancel()
+        await workflow_shutdown()
+app=FastAPI(title="Dellivery AI Recovery",version="1.0.0",lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in os.getenv("CORS_ORIGINS","http://localhost:5173").split(",") if x.strip()], allow_credentials=False, allow_methods=["GET","POST","PUT","OPTIONS"], allow_headers=["Content-Type","Authorization"])
 
 class Start(BaseModel): awb:str; tms_api_key:str
 class ChatStart(BaseModel): awb:str
