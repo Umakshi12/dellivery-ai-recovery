@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 load_dotenv()  # local .env; Render/production env vars already set are never overridden
 from . import store
 from .agent import extract_address, parse_day_slot, localized, is_yes, is_no, day_ok, mentions_day
-from .workflow import classify_message, startup as workflow_startup, shutdown as workflow_shutdown
+from .workflow import classify_message, probe_llm, startup as workflow_startup, shutdown as workflow_shutdown
 from .tms import TMSClient
 from . import telegram_bot as tg
 
@@ -118,9 +118,9 @@ async def respond(cid,text):
     elif re.search(r"\b(haan|han|kal|parso|aaj|nahi|theek|sahi)\b",text,re.I): lang="hinglish"
     store.update_conversation(cid,language=lang); store.add_message(cid,"customer",text)
     event(row["awb"],cid,"CUSTOMER_MESSAGE_RECEIVED","message redacted")
-    classification=await classify_message(cid,text)
+    classification=await classify_message(cid,text,language=lang,reason_code=str(row.get("reason") or row.get("reason_code") or "unknown"),case_id=row.get("ndr_id"))
     intent=classification["intent"]
-    event(row["awb"],cid,"INTENT_CLASSIFIED",f'{intent}:{classification["confidence"]:.2f}')
+    event(row["awb"],cid,"INTENT_CLASSIFIED",f'{intent}:{classification["confidence"]:.2f}:{classification.get("classifier","unknown")}:matched={classification.get("matched_cases",0)}')
     ctx=store.get_context(row); awb=row["awb"]
     if intent=="opt_out":
         if row.get("phone_hash"): store.add_optout(row["phone_hash"])
@@ -237,6 +237,11 @@ tg.set_handlers(ndr_for=ndr_for,create_conversation=create_conversation,respond=
 
 @app.get("/health")
 def health(): return {"status":"ok","tms_configured":tms.configured(),"telegram":tg.enabled()}
+
+@app.get("/api/llm/status")
+async def llm_status():
+    """Actively verify the configured LLM provider; never returns API keys."""
+    return await probe_llm()
 
 @app.post("/api/eval/conversations")
 async def eval_start(req:Start):

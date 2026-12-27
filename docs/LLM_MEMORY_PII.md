@@ -2,17 +2,23 @@
 
 ## Model configuration
 
-The default provider is local **Mistral via Ollama**. Install Ollama, run `ollama pull mistral`, start the Ollama server, and configure:
+The default provider is the **hosted Mistral API**. It requires no local model download, Ollama daemon, or dedicated local GPU/RAM. Configure:
 
 ```env
-NDR_LLM_PROVIDER=ollama
-NDR_LLM_BASE_URL=http://localhost:11434/v1
-NDR_LLM_MODEL=mistral
+NDR_LLM_PROVIDER=mistral
+NDR_LLM_BASE_URL=https://api.mistral.ai/v1
+MISTRAL_API_KEY=your_secret_api_key
+NDR_LLM_MODEL=mistral-small-latest
+NDR_LLM_TIMEOUT=30
 ```
 
-For Mistral's hosted API, use `NDR_LLM_PROVIDER=mistral`, set `MISTRAL_API_KEY`, and optionally set `NDR_LLM_MODEL=mistral-small-latest`. For another OpenAI-compatible open-weight host, use `NDR_LLM_PROVIDER=openai_compatible`, `NDR_LLM_BASE_URL`, `NDR_LLM_API_KEY`, and `NDR_LLM_MODEL`. The provider must expose OpenAI-compatible chat completions and structured output / JSON schema support. If the model is unavailable, classification safely falls back to deterministic rules and unknown intents go to the existing clarification/handoff path.
+Create the API key in the Mistral platform and store it only in your local `.env` and the Render backend environment variables. Never commit it or place it in frontend variables. For optional local Ollama hosting, use `NDR_LLM_PROVIDER=ollama`, `NDR_LLM_BASE_URL=http://localhost:11434/v1`, and `NDR_LLM_MODEL=mistral`. For another OpenAI-compatible hosted endpoint, use `NDR_LLM_PROVIDER=openai_compatible`, `NDR_LLM_BASE_URL`, `NDR_LLM_API_KEY`, and `NDR_LLM_MODEL`. The provider must expose OpenAI-compatible chat completions and structured output / JSON schema support. Every ordinary customer message is classified LLM-first. Mandatory STOP and abuse safety overrides remain deterministic and bypass the model. If the model is unavailable or the call fails, the backend falls back to the deterministic classifier; the classification audit records whether the result came from the LLM, a safety override or fallback. The endpoint `GET /api/llm/status` actively probes the configured model and returns provider reachability without exposing credentials.
 
-Ollama is best for local development. A Render deployment cannot assume an Ollama daemon exists on the web service; use a separately hosted model endpoint and configure its URL/key as Render environment variables. Do not put keys in the frontend or commit them.
+## Historical case matching
+
+Set `NDR_CASES_PATH` to a ZIP containing `sample_conversations.jsonl` or a JSONL file with the labelled conversation records. The retriever ranks up to three examples using message token overlap plus language and NDR-reason agreement. Example transcripts are PII-masked before they enter the model prompt. If the file is missing, the agent remains operational without retrieved examples. Never include the current evaluation case among its own retrieval examples; use a held-out split or leave-one-out evaluation to avoid label leakage.
+
+A Render deployment should use the hosted Mistral API (or another separately hosted model endpoint); do not assume an Ollama daemon exists on the web service. Configure the provider URL/key as Render backend environment variables. Do not put keys in the frontend or commit them.
 
 ## Memory
 
