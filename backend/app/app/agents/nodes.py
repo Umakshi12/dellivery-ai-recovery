@@ -2,6 +2,8 @@ from langchain_core.messages import HumanMessage
 from ..intelligence.intent_classifier import IntentClassifier
 from .state import RecoveryState
 
+ACTION_INTENTS = {"reattempt", "address_update", "prepaid", "rto"}
+
 def make_classify_node(classifier: IntentClassifier):
     async def classify_intent(state: RecoveryState) -> dict:
         messages = state.get("messages", [])
@@ -20,8 +22,11 @@ async def policy_gate(state: RecoveryState) -> dict:
     intent = state.get("intent", "unknown")
     if intent == "opt_out":
         return {"action_authorized": False, "handoff_required": False, "response_template_id": "opt_out_ack"}
-    if intent in {"unknown", "human_handoff"} or state.get("requires_clarification"):
-        return {"action_authorized": False, "handoff_required": intent == "human_handoff",
-                "response_template_id": "clarify"}
-    return {"action_authorized": False, "handoff_required": False, "pending_action": intent,
-            "response_template_id": "action_confirmation"}
+    if intent == "human_handoff":
+        return {"action_authorized": False, "handoff_required": True, "response_template_id": "human_handoff"}
+    if intent in ACTION_INTENTS and not state.get("requires_clarification"):
+        # A candidate action is not authorization; validation and explicit confirmation follow.
+        return {"action_authorized": False, "handoff_required": False, "pending_action": intent,
+                "response_template_id": "action_confirmation"}
+    return {"action_authorized": False, "handoff_required": False, "requires_clarification": True,
+            "response_template_id": "clarify"}
