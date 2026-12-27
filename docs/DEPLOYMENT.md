@@ -25,6 +25,8 @@ After the frontend PR is merged:
 4. In the frontend static site's Environment tab, set `VITE_API_BASE_URL` to the backend URL, e.g. `https://dellivery-ai-recovery.onrender.com`.
 5. Deploy the Blueprint. Do not put TMS or Mistral keys in frontend variables or source control.
 
+The operator dashboard and `/api/ops/*` routes require HTTP Basic credentials. Public browser chat is restricted to the synthetic `DLV-DEMO-001` shipment; live AWBs must enter through a verified customer channel. TMS webhooks fail closed until a shared-secret header is configured and verified; use authenticated operator NDR polling meanwhile.
+
 ## Deployment smoke test
 
 Run only after both services are deployed and health is green:
@@ -32,12 +34,13 @@ Run only after both services are deployed and health is green:
 1. `GET <backend>/health` must return `status=ok` and `tms_configured=true`.
 2. Open the frontend URL. Confirm the customer demo loads. Select Operations, sign in with `OPS_USERNAME` / `OPS_PASSWORD`, and confirm the dashboard loads without CORS or network errors. Verify `/api/ops/metrics` returns 401 without credentials.
 3. Use a known sandbox AWB to start a customer chat.
-4. Test a multi-turn reattempt request and a confirmed action; verify the TMS shipment timeline reflects the write.
-5. Test an address correction with an unserviceable PIN and confirm no address write occurs.
-6. Test `STOP`; verify opt-out is persisted and later messages do not trigger automation.
-7. Test operator takeover and reply; ensure the agent remains silent while takeover is active.
-8. Inspect logs and database-backed transcript/timeline records to confirm PII redaction.
-9. Check the Mistral model is actually selected and responding; if the model is unavailable, confirm safe deterministic fallback.
+4. In the public customer demo, verify only `DLV-DEMO-001` can start; a real AWB must be rejected. Live shipment tests must use the private evaluation hook or a verified messaging provider.
+5. Test a multi-turn reattempt request in the private sandbox flow and verify the TMS shipment timeline reflects the write.
+6. Test an address correction with an unserviceable PIN and confirm no address write occurs.
+7. Test `STOP`; verify opt-out is persisted and later messages do not trigger automation.
+8. Test operator takeover and reply; ensure the agent remains silent while takeover is active.
+9. Inspect logs and database-backed transcript/timeline records to confirm PII redaction.
+10. Check the Mistral model is actually selected and responding; if the model is unavailable, confirm safe deterministic fallback.
 
 Do not send real customer messages during this smoke test. Use sandbox data only. Do not enable the eval endpoints on a public deployment because they expose conversation content.
 
