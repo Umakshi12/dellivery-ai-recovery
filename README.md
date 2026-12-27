@@ -1,6 +1,6 @@
 # Dellivery AI Recovery
 
-Multilingual NDR recovery pilot for D2C shipments. FastAPI service with a deterministic conversation state machine, configurable TMS adapter, idempotent write ledger, customer web chat and operations console.
+Multilingual NDR recovery pilot for D2C shipments. FastAPI service with a LangChain intent classifier, LangGraph conversation orchestration and durable thread memory, deterministic action policy, configurable TMS adapter, idempotent write ledger, customer web chat and operations console.
 
 ## Project documentation
 
@@ -34,7 +34,7 @@ See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**: Render blueprint (`render.yaml
 
 Both return `messages: [{"text":"..."}]`.
 
-## Telegram channel (optional)
+## LangChain, LangGraph and conversation memory\n\nCustomer turns pass through `backend/app/app/workflow.py`. LangGraph checkpoints conversation state by `conversation_id` in a separate SQLite file (`NDR_CHECKPOINT_DB`, default derived from `DATABASE_PATH`). LangChain uses `ChatOpenAI` structured output when `OPENAI_API_KEY` is configured; set `NDR_LLM_MODEL` (default `gpt-4o-mini`) and `NDR_INTENT_MIN_CONFIDENCE` (default `0.70`) as needed. Without a key or if the model call fails, the workflow falls back to the existing deterministic classifier. Known policy matches, especially STOP/opt-out, always override model output. The LLM only classifies intent; it cannot execute TMS writes, approve actions, bypass pincode validation, or bypass customer confirmation.\n\nThe frontend is intentionally isolated on `frontend/react-operations-console`; backend work is on `backend/langgraph-agent`. Keep frontend commits off the backend branch.\n\n## Telegram channel (optional)
 
 Set `TELEGRAM_BOT_TOKEN` (from @BotFather) to enable it; leave it empty to disable. The bot long-polls Telegram and maps each chat to a shipment conversation, then reuses the same agent, TMS write-back, safety rules and human takeover as the web chat:
 
