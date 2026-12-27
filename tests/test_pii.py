@@ -18,3 +18,7 @@ def test_address_message_is_removed_from_model_context():
 def test_non_pii_intent_text_is_preserved():
     text = "Main parso subah ghar par rahunga"
     assert mask_pii(text) == text
+
+
+def test_masks_explicitly_declared_name():
+    assert "Kavya Sharma" not in mask_pii("My name is Kavya Sharma and I need help")
