@@ -6,3 +6,5 @@ os.environ.setdefault("NDR_CHECKPOINT_DRIVER","memory")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT / "backend" / "app"))
 sys.path.insert(1,str(ROOT))
+os.environ.setdefault("OPS_USERNAME","test-operator")
+os.environ.setdefault("OPS_PASSWORD","test-operator-password")
