@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 from pathlib import Path
 from typing import TypedDict
 
 from langchain_core.prompts import ChatPromptTemplate
-from langgraph.checkpoint.sqlite import SqliteSaver
+import aiosqlite
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
@@ -147,20 +148,18 @@ def _build_graph(checkpointer):
 
 
 async def startup():
-    """Open a durable synchronous SQLite checkpoint store once per app process.
-
-    The synchronous saver avoids event-loop-bound locks when the API is exercised
-    from different async entry points (web server, Telegram poller and tests).
-    SQLite work is small and the pilot runs as a single process.
-    """
+    """Open a durable async SQLite checkpoint store (or in-memory test saver)."""
     global _connection, _graph
     if _graph is not None:
         return
+    if os.getenv("NDR_CHECKPOINT_DRIVER", "sqlite").lower() == "memory":
+        _graph = _build_graph(MemorySaver())
+        return
     path = _checkpoint_path()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    _connection = sqlite3.connect(path, check_same_thread=False)
-    _checkpointer = SqliteSaver(_connection)
-    _checkpointer.setup()
+    _connection = await aiosqlite.connect(path)
+    _checkpointer = AsyncSqliteSaver(_connection)
+    await _checkpointer.setup()
     _graph = _build_graph(_checkpointer)
 
 
@@ -170,7 +169,7 @@ async def shutdown():
     _llm = None
     _llm_loaded = False
     if _connection is not None:
-        _connection.close()
+        await _connection.close()
         _connection = None
 
 async def classify_message(conversation_id: str, text: str) -> dict:
