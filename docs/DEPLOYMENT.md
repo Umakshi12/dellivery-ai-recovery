@@ -47,30 +47,55 @@ Do not send real customer messages during this smoke test. Use sandbox data only
 
 ## Local development
 
+### Windows PowerShell (recommended Python 3.12)
+
+The backend dependency installation and server must use the **same virtual-environment interpreter**. The error `No module named 'langgraph.checkpoint.sqlite'` commonly occurs when the SQLite checkpointer dependency was not fully installed or was installed under a different Python than the one starting Uvicorn. The project pins Render to Python 3.12.2; use Python 3.12 locally for parity.
+
 From the repository root:
 
+```powershell
+# Confirm Python 3.12 is installed and listed
+py -0p
+
+# Create and activate a clean project-local environment
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# Install into that exact interpreter; avoid filling pip's cache
+python -m pip install --upgrade pip
+python -m pip install --no-cache-dir -r requirements.txt
+
+# Verify both interpreter and the required LangGraph module
+python -c "import sys; print(sys.executable); from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver; print('LangGraph SQLite checkpointer: OK')"
+
+# Start Uvicorn through the same interpreter
+python -m uvicorn app.main:app --app-dir backend/app --reload
+```
+
+If activation is blocked for the current PowerShell window:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
+```
+
+If disk space is low, first close running Python processes and remove only pip's disposable download cache:
+
+```powershell
+py -3.12 -m pip cache purge
+```
+
+Then free disk space in Windows and rerun the install command. Do not delete the repository database or project files to fix a pip cache issue. If Python 3.12 is not installed, install it and confirm it appears in `py -0p`; do not mix Python 3.13/3.15 global packages with this project's virtual environment.
+
+### macOS / Linux
+
 ```bash
-python -m venv .venv
-# Activate the virtual environment, then:
-pip install -r requirements.txt
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install --no-cache-dir -r requirements.txt
 cp .env.example .env
-ollama pull mistral
-ollama serve
-```
-
-In another terminal:
-
-```bash
-uvicorn app.main:app --app-dir backend/app --reload
-```
-
-Frontend (after its branch is merged):
-
-```bash
-cd frontend
-npm install
-# Set VITE_API_BASE_URL=http://localhost:8000 in frontend/.env
-npm run dev
+python -m uvicorn app.main:app --app-dir backend/app --reload
 ```
 
 ## Important pilot limits
