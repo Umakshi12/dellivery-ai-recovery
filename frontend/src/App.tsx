@@ -32,6 +32,7 @@ export default function App() {
   const [conversationId, setConversationId] = useState("");
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
+  const [wizardAction, setWizardAction] = useState("");
 
   const refresh = useCallback(async () => {
     try {
@@ -97,22 +98,34 @@ export default function App() {
       const result = await api.start(awb.trim());
       setConversationId(result.conversation_id);
       setChat(result.messages ?? []);
+      setWizardAction("");
+    } catch (e) { setError((e as Error).message); }
+    finally { setChatBusy(false); }
+  }
+
+  async function sendCustomerText(text: string) {
+    if (!conversationId || !text.trim() || chatBusy) return;
+    setReply("");
+    setChat((old) => [...old, { text: text.trim(), mine: true }]);
+    setChatBusy(true);
+    try {
+      const result = await api.send(conversationId, text.trim());
+      setChat((old) => [...old, ...(result.messages ?? [])]);
     } catch (e) { setError((e as Error).message); }
     finally { setChatBusy(false); }
   }
 
   async function sendCustomerMessage() {
-    if (!conversationId || !reply.trim()) return;
-    const text = reply.trim();
-    setReply("");
-    setChat((old) => [...old, { text, mine: true }]);
-    setChatBusy(true);
-    try {
-      const result = await api.send(conversationId, text);
-      setChat((old) => [...old, ...(result.messages ?? [])]);
-    } catch (e) { setError((e as Error).message); }
-    finally { setChatBusy(false); }
+    if (!reply.trim()) return;
+    await sendCustomerText(reply.trim());
   }
+
+  const lastAgentText = [...chat].reverse().find((message) => !message.mine)?.text.toLowerCase() ?? "";
+  const awaitingSlot = wizardAction === "reattempt" && /(which day|what day|day and time|slot|कौन सा दिन|किस दिन|எந்த நாள்)/i.test(lastAgentText);
+  const awaitingConfirmation = /(confirm|shall i|should i|proceed|continue|पुष्टि|உறுதிப்படுத்த|தொடரலாமா)/i.test(lastAgentText);
+  const quickReplies = awaitingSlot
+    ? ["Tomorrow morning", "Tomorrow afternoon", "Tomorrow evening"]
+    : (awaitingConfirmation && wizardAction ? ["Yes, confirm", "No, cancel"] : []);
 
   async function handleOperatorLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -217,9 +230,22 @@ export default function App() {
     </> : <section className="customer-demo panel">
       <div className="demo-intro"><p className="eyebrow">CUSTOMER EXPERIENCE / SANDBOX</p><h1>Delivery recovery chat</h1><p className="subheading">Test the multilingual recovery conversation against a shipment in your configured TMS.</p></div>
       {!conversationId ? <div className="demo-start"><label>Shipment AWB<input value={awb} onChange={(e) => setAwb(e.target.value)} placeholder="Enter AWB" /></label><button className="button primary" onClick={() => void startChat()} disabled={chatBusy || !awb.trim()}>Start conversation</button><small>Demo AWB works only when demo mode is enabled; live AWBs require TMS credentials on the backend.</small></div> : <>
-        <div className="chat-topline"><span>Shipment <b>{awb}</b></span><button className="text-button" onClick={() => { setConversationId(""); setChat([]); setReply(""); }}>Start new chat</button></div>
+        <div className="chat-topline"><span>Shipment <b>{awb}</b></span><button className="text-button" onClick={() => { setConversationId(""); setChat([]); setReply(""); setWizardAction(""); }}>Start new chat</button></div>
         <div className="customer-transcript">{chat.map((message, i) => <div key={i} className={message.mine ? "message outbound" : "message inbound"}><span>{message.mine ? "You" : "Dellivery assistant"}</span><p>{message.text}</p></div>)}</div>
-        <div className="reply-composer"><input value={reply} onChange={(e) => setReply(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void sendCustomerMessage()} placeholder="Type in English, Hindi, Hinglish or Tamil…" /><button className="button primary" onClick={() => void sendCustomerMessage()} disabled={chatBusy || !reply.trim()}>Send</button></div>
+        {!wizardAction ? <div className="chat-wizard">
+          <p className="wizard-label">HOW CAN WE HELP WITH YOUR DELIVERY?</p>
+          <div className="wizard-options">
+            <button disabled={chatBusy} onClick={() => { setWizardAction("reattempt"); void sendCustomerText("I want to reschedule delivery"); }}>Reschedule delivery</button>
+            <button disabled={chatBusy} onClick={() => { setWizardAction("address"); void sendCustomerText("I need to update my delivery address"); }}>Update address</button>
+            <button disabled={chatBusy} onClick={() => { setWizardAction("prepaid"); void sendCustomerText("I want to pay online"); }}>Pay online</button>
+            <button disabled={chatBusy} onClick={() => { setWizardAction("rto"); void sendCustomerText("I want to return this parcel"); }}>Return parcel</button>
+          </div>
+        </div> : <div className="chat-wizard">
+          <div className="wizard-heading"><span className="wizard-label">GUIDED RECOVERY</span><button className="text-button" onClick={() => setWizardAction("")}>Change request</button></div>
+          {wizardAction === "address" && <p className="wizard-help">Enter house or flat number, street, nearby landmark and 6-digit PIN code. The address is checked before any update.</p>}
+          {quickReplies.length > 0 && <div className="wizard-options quick-replies">{quickReplies.map((choice) => <button key={choice} disabled={chatBusy} onClick={() => void sendCustomerText(choice)}>{choice}</button>)}</div>}
+        </div>}
+        <div className="reply-composer"><input value={reply} onChange={(e) => setReply(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void sendCustomerMessage()} placeholder={wizardAction === "address" ? "Enter address, landmark and PIN…" : "Or type in English, Hindi, Hinglish or Tamil…"} /><button className="button primary" onClick={() => void sendCustomerMessage()} disabled={chatBusy || !reply.trim()}>Send</button></div>
       </>}
     </section>}
     <footer><span>Dellivery AI Recovery</span><span>Human control · Verified TMS actions · PII minimisation</span></footer>
