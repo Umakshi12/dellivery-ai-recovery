@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 from pathlib import Path
 from typing import TypedDict
 
-import aiosqlite
 from langchain_core.prompts import ChatPromptTemplate
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
@@ -89,7 +89,6 @@ _llm = None
 _llm_loaded = False
 _graph = None
 _connection = None
-_owner_loop = None
 
 
 def _get_llm():
@@ -148,35 +147,31 @@ def _build_graph(checkpointer):
 
 
 async def startup():
-    """Open persistent async SQLite checkpoints once per app process."""
-    global _connection, _graph, _owner_loop
-    loop = __import__("asyncio").get_running_loop()
-    if _graph is not None and _owner_loop is loop:
+    """Open a durable synchronous SQLite checkpoint store once per app process.
+
+    The synchronous saver avoids event-loop-bound locks when the API is exercised
+    from different async entry points (web server, Telegram poller and tests).
+    SQLite work is small and the pilot runs as a single process.
+    """
+    global _connection, _graph
+    if _graph is not None:
         return
-    # A new event loop (for example a separate test asyncio.run call) needs
-    # its own aiosqlite connection/checkpointer instance.
-    if _owner_loop is not loop:
-        _connection = None
-        _graph = None
     path = _checkpoint_path()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    _connection = await aiosqlite.connect(path)
-    _checkpointer = AsyncSqliteSaver(_connection)
-    await _checkpointer.setup()
+    _connection = sqlite3.connect(path, check_same_thread=False)
+    _checkpointer = SqliteSaver(_connection)
+    _checkpointer.setup()
     _graph = _build_graph(_checkpointer)
-    _owner_loop = loop
 
 
 async def shutdown():
-    global _connection, _graph, _llm, _llm_loaded, _owner_loop
+    global _connection, _graph, _llm, _llm_loaded
     _graph = None
-    _owner_loop = None
     _llm = None
     _llm_loaded = False
     if _connection is not None:
-        await _connection.close()
+        _connection.close()
         _connection = None
-
 
 async def classify_message(conversation_id: str, text: str) -> dict:
     """Classify a turn using durable conversation-scoped LangGraph memory."""
