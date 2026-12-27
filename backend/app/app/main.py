@@ -118,7 +118,7 @@ async def respond(cid,text):
     elif re.search(r"\b(haan|han|kal|parso|aaj|nahi|theek|sahi)\b",text,re.I): lang="hinglish"
     store.update_conversation(cid,language=lang); store.add_message(cid,"customer",text)
     event(row["awb"],cid,"CUSTOMER_MESSAGE_RECEIVED","message redacted")
-    classification=await classify_message(cid,text)
+    classification=await classify_message(cid,text,language=lang,reason_code=str(row.get("reason") or row.get("reason_code") or "unknown"))
     intent=classification["intent"]
     event(row["awb"],cid,"INTENT_CLASSIFIED",f'{intent}:{classification["confidence"]:.2f}')
     ctx=store.get_context(row); awb=row["awb"]
