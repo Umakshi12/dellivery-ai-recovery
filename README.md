@@ -52,7 +52,7 @@ For a Render deployment, mount persistent storage for both SQLite files. For mul
 
 ## Frontend
 
-The React + Vite operations console is maintained separately on branch `frontend/react-operations-console`. From `frontend`:
+The React + Vite operations console is now included on `main`. From `frontend`:
 
 ```bash
 npm install
