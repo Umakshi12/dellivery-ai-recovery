@@ -12,6 +12,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
 from .agent import classify as deterministic_classify
+from . import store
 
 INTENTS = {"opt_out", "close_politely", "no_promise", "redirect", "rto", "prepaid", "address_update", "reattempt", "unknown"}
 
@@ -127,8 +128,10 @@ async def classify_message(conversation_id: str, text: str) -> dict:
     """Classify one turn using durable, conversation-scoped LangGraph memory."""
     if _graph is None:
         await startup()
+    transcript = store.messages(conversation_id)
+    history = [{"role": item["role"], "content": item["text"]} for item in transcript[-20:]]
     result = await _graph.ainvoke(
-        {"conversation_id": conversation_id, "text": text},
+        {"conversation_id": conversation_id, "text": text, "history": history},
         config={"configurable": {"thread_id": conversation_id}},
     )
     return {"intent": result.get("intent", "unknown"),
