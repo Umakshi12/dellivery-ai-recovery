@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, type Conversation, type ConversationDetail, type MetricSummary } from "./api";
 
 type ChatMessage = { text: string; mine?: boolean };
@@ -114,7 +114,7 @@ export default function App() {
     finally { setChatBusy(false); }
   }
 
-  async function handleOperatorLogin(event: React.FormEvent<HTMLFormElement>) {
+  async function handleOperatorLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoginBusy(true); setError("");
     try {
