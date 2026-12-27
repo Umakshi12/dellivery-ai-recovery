@@ -173,7 +173,7 @@ export default function App() {
             </div>
             <div className="timeline">
               <div className="timeline-title"><b>Shipment timeline</b><span>{selected.timeline.length} events</span></div>
-              {selected.timeline.slice(0, 8).map((event) => <div className="timeline-event" key={event.id}><i /><div><b>{event.event.replaceAll("_", " ")}</b><small>{event.detail || "Event recorded"}</small></div><time>{new Date(event.created_at).toLocaleTimeString()}</time></div>)}
+              {selected.timeline.slice(0, 8).map((event) => <div className="timeline-event" key={event.id}><i /><div><b>{event.event.replace(/_/g, " ")}</b><small>{event.detail || "Event recorded"}</small></div><time>{new Date(event.created_at).toLocaleTimeString()}</time></div>)}
             </div>
             <div className="operator-controls">
               <button className={selected.conversation.human_takeover ? "button secondary" : "button warning"} onClick={() => void toggleTakeover()} disabled={loading}>{selected.conversation.human_takeover ? "Resume automation" : "Take over conversation"}</button>
