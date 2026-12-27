@@ -12,7 +12,7 @@ def test_masks_email_phone_pin_and_government_id():
 
 
 def test_address_message_is_removed_from_model_context():
-    assert mask_pii("Flat 302 Shanti Apartments near SBI ATM") == "[ADDRESS_DETAILS_REDACTED] "
+    assert mask_pii("Flat 302 Shanti Apartments near SBI ATM") == "[ADDRESS_DETAILS_REDACTED]"
 
 
 def test_non_pii_intent_text_is_preserved():
