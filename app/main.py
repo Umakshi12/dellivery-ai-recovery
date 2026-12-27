@@ -437,13 +437,14 @@ nav a{color:var(--dim);text-decoration:none;margin-left:16px;font-size:13px}
 nav a:hover{color:var(--txt)}
 #banner{display:none;background:#3a1d22;color:#ffb4b4;padding:8px 22px;font-size:13px;border-bottom:1px solid var(--line)}
 .wrap{display:grid;grid-template-columns:minmax(380px,520px) minmax(420px,1fr);gap:16px;padding:16px 22px;max-width:1500px;margin:0 auto}
-.cards{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px}
+.topbar{grid-column:1/-1;display:flex;gap:12px;align-items:stretch;flex-wrap:wrap}
+.cards{flex:1 1 560px;display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .card .k{color:var(--dim);font-size:10px;text-transform:uppercase;letter-spacing:.8px}
 .card .v{font-size:24px;font-weight:600;margin-top:3px}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-height:440px;max-height:calc(100vh - 250px);overflow:hidden}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-height:440px;max-height:calc(100vh - 200px);overflow:hidden}
 .ptitle{padding:11px 14px;border-bottom:1px solid var(--line);font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--dim);display:flex;gap:8px;align-items:center}
-.chips{display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--line)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .chip{background:var(--panel2);border:1px solid var(--line);color:var(--dim);border-radius:999px;padding:4px 11px;font-size:12px;cursor:pointer}
 .chip.on{background:#0d3b31;border-color:var(--green);color:#7ee6cd}
 .search{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:8px 10px;margin-top:8px}
@@ -463,7 +464,11 @@ nav a:hover{color:var(--txt)}
 .empty{padding:34px 18px;text-align:center;color:var(--dim);font-size:13px}
 .dhead{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .dhead .awb{font-size:16px;font-weight:600}
-.meta{display:flex;flex-wrap:wrap;gap:6px;padding:9px 14px;border-bottom:1px solid var(--line)}
+.info{position:relative;display:inline-block;align-self:center}
+.info .ibtn{width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:var(--panel2);color:var(--dim);font-size:12px;font-style:italic;font-weight:700;cursor:pointer;padding:0;line-height:1}
+.info:hover .ibtn,.info.open .ibtn{color:var(--txt);border-color:var(--blue)}
+.info .meta{display:none;position:absolute;top:calc(100% + 8px);right:0;z-index:6;flex-direction:column;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:255px;box-shadow:0 10px 26px rgba(0,0,0,.55)}
+.info:hover .meta,.info:focus-within .meta,.info.open .meta{display:flex}
 .meta div{background:var(--panel2);border-radius:999px;padding:4px 11px;font-size:12px;display:flex;gap:6px;align-items:baseline;min-width:0}
 .meta .k{color:var(--dim);font-size:9.5px;text-transform:uppercase;letter-spacing:.6px;white-space:nowrap}
 .meta .v{font-size:12px;overflow-wrap:anywhere}
@@ -472,7 +477,13 @@ nav a:hover{color:var(--txt)}
 .bub.in{background:var(--panel2);align-self:flex-start;border-top-left-radius:3px}
 .bub.out{background:#073b31;align-self:flex-end;border-top-right-radius:3px}
 .bub .t{display:block;font-size:10px;color:var(--dim);margin-top:4px;text-align:right}
-.tl{border-top:1px solid var(--line);padding:8px 14px;max-height:110px;overflow-y:auto;font-size:12px;color:var(--dim);flex-shrink:0}
+.tlwrap{border-top:1px solid var(--line);flex-shrink:0}
+.tlbtn{width:100%;background:none;border:0;color:var(--dim);font-size:11.5px;text-transform:uppercase;letter-spacing:.7px;padding:8px 14px;cursor:pointer;text-align:left;display:flex;gap:8px;align-items:center;font-family:inherit}
+.tlbtn:hover{color:var(--txt)}
+.tlbtn .ar{margin-left:auto;transition:transform .15s}
+.tlwrap.open .tlbtn .ar{transform:rotate(90deg)}
+.tl{padding:0 14px 9px;max-height:130px;overflow-y:auto;font-size:12px;color:var(--dim);display:none}
+.tlwrap.open .tl{display:block}
 .tl b{color:var(--txt);font-weight:600}
 .hint{font-size:12px;color:var(--dim);padding:0 14px 10px;flex-shrink:0}
 .composer{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);background:var(--panel)}
@@ -493,11 +504,13 @@ nav a:hover{color:var(--txt)}
 </header>
 <div id="banner"></div>
 <div class="wrap">
-  <div class="cards" id="cards"></div>
+  <div class="topbar">
+    <div class="cards" id="cards"></div>
+    <div class="chips" id="chips" role="group" aria-label="Filter conversations by status"></div>
+  </div>
 
   <section class="panel">
     <div class="ptitle">Conversations <span id="count" style="margin-left:auto;text-transform:none;letter-spacing:0"></span></div>
-    <div class="chips" id="chips"></div>
     <input class="search" id="q" placeholder="Search AWB or brand…" style="margin:0;border-left:0;border-right:0;border-top:0;border-radius:0;background:var(--panel)">
     <div class="list" id="list"><div class="empty">Loading…</div></div>
   </section>
@@ -507,7 +520,7 @@ nav a:hover{color:var(--txt)}
   </section>
 </div>
 <script>
-let filter="all", q="", openId=null, rows=[], busy=false;
+let filter="all", q="", openId=null, rows=[], busy=false, tlOpen=false, infoOpen=false;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const rel=iso=>{if(!iso)return"";const s=(Date.now()-new Date(iso).getTime())/1000;
@@ -566,21 +579,25 @@ function renderDetail(d){
     '<div class="dhead"><span class="awb">'+esc(c.awb)+'</span>'+
       '<span class="pill '+esc(c.status)+'">'+esc(c.status)+'</span>'+
       '<span style="color:var(--dim);font-size:12px">'+esc(c.brand||"")+' · state '+esc(c.state||"—")+'</span>'+
-      '<button class="btn '+(takeover?"resume":"take")+'" id="tbtn" style="margin-left:auto">'+
+      '<span class="info'+(infoOpen?" open":"")+'" id="info" style="margin-left:auto">'+
+        '<button class="ibtn" id="ibtn" aria-label="Conversation details" aria-expanded="'+infoOpen+'">i</button>'+
+        '<div class="meta">'+
+          '<div><div class="k">Language</div><div class="v">'+esc(c.language||"—")+'</div></div>'+
+          '<div><div class="k">Reason</div><div class="v">'+esc(c.reason||"—")+'</div></div>'+
+          '<div><div class="k">NDR id</div><div class="v">'+esc(c.ndr_id||"—")+'</div></div>'+
+          '<div><div class="k">Updated</div><div class="v">'+rel(c.updated_at)+'</div></div>'+
+        '</div></span>'+
+      '<button class="btn '+(takeover?"resume":"take")+'" id="tbtn">'+
         (takeover?"Resume automation":"Take over")+'</button></div>'+
-    '<div class="meta">'+
-      '<div><div class="k">Language</div><div class="v">'+esc(c.language||"—")+'</div></div>'+
-      '<div><div class="k">Reason</div><div class="v">'+esc(c.reason||"—")+'</div></div>'+
-      '<div><div class="k">NDR id</div><div class="v">'+esc(c.ndr_id||"—")+'</div></div>'+
-      '<div><div class="k">Updated</div><div class="v">'+rel(c.updated_at)+'</div></div>'+
-    '</div>'+
     '<div class="msgs" id="msgs">'+(d.messages.length?d.messages.map(m=>
         '<div class="bub '+(m.role==="customer"?"in":"out")+'">'+esc(m.text)+
         '<span class="t">'+(m.role==="customer"?"customer":"agent")+' · '+clock(m.created_at)+'</span></div>').join("")
       :'<div class="empty">No messages yet.</div>')+'</div>'+
-    '<div class="tl">'+(d.timeline.length?d.timeline.map(t=>
-        '<div><b>'+esc(t.event)+'</b> · '+esc(t.detail||"")+' <span style="float:right">'+rel(t.created_at)+'</span></div>').join("")
-      :'<div>No timeline events.</div>')+'</div>'+
+    '<div class="tlwrap'+(tlOpen?" open":"")+'" id="tlwrap">'+
+      '<button class="tlbtn" id="tlbtn" aria-expanded="'+tlOpen+'">Timeline · '+d.timeline.length+' event'+(d.timeline.length===1?"":"s")+'<span class="ar">▸</span></button>'+
+      '<div class="tl">'+(d.timeline.length?d.timeline.map(t=>
+          '<div><b>'+esc(t.event)+'</b> · '+esc(t.detail||"")+' <span style="float:right">'+rel(t.created_at)+'</span></div>').join("")
+        :'<div>No timeline events.</div>')+'</div></div>'+
     '<div class="hint">'+(takeover
       ? "Operator mode: replies below go to the customer (Telegram too, when enabled); the agent stays silent."
       : "Automation is handling this conversation. Take over to reply yourself.")+'</div>'+
@@ -590,6 +607,16 @@ function renderDetail(d){
   $("tbtn").onclick=async()=>{
     try{await post("/api/ops/conversations/"+c.id+"/takeover",{enabled:!takeover});await openConv(c.id);await loadList()}
     catch(e){banner(e.message)}
+  };
+  $("ibtn").onclick=e=>{
+    e.stopPropagation();infoOpen=!infoOpen;
+    $("info").classList.toggle("open",infoOpen);
+    $("ibtn").setAttribute("aria-expanded",String(infoOpen));
+  };
+  $("tlbtn").onclick=()=>{
+    tlOpen=!tlOpen;
+    $("tlwrap").classList.toggle("open",tlOpen);
+    $("tlbtn").setAttribute("aria-expanded",String(tlOpen));
   };
   const send=async()=>{
     const ta=$("reply"),text=ta.value.trim();if(!text)return;
@@ -609,6 +636,12 @@ async function refresh(){
   }catch(e){banner("API unreachable: "+e.message)}
 }
 $("q").addEventListener("input",e=>{q=e.target.value.trim().toLowerCase();renderList()});
+document.addEventListener("click",e=>{
+  if(infoOpen&&!e.target.closest("#info")){
+    infoOpen=false;
+    const i=$("info");if(i){i.classList.remove("open");$("ibtn").setAttribute("aria-expanded","false")}
+  }
+});
 renderChips();refresh();setInterval(refresh,8000);
 </script>
 </body>
