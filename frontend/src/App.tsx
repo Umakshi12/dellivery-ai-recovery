@@ -14,7 +14,7 @@ function Metric({ label, value, hint }: { label: string; value: string | number;
 }
 
 export default function App() {
-  const [view, setView] = useState<View>("operations");
+  const [view, setView] = useState<View>("customer");
   const [operatorReady, setOperatorReady] = useState(false);
   const [operatorUser, setOperatorUser] = useState("");
   const [operatorPassword, setOperatorPassword] = useState("");

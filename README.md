@@ -88,7 +88,7 @@ npm install
 npm run dev
 ```
 
-Set `VITE_API_BASE_URL=http://localhost:8000` in `frontend/.env` for local development. Build with `npm run build`.
+For local development, Vite automatically proxies `/api/*` to `http://127.0.0.1:8000`, so no `frontend/.env` file is required. The browser opens the Customer demo first; use the Operations tab for the authenticated console. Start FastAPI in a separate terminal before testing the chat. Build with `npm run build`.
 
 ## Telegram bot
 
