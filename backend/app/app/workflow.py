@@ -1,26 +1,19 @@
-"""LangGraph orchestration for NDR conversations.
-
-The graph owns intent routing and durable conversational memory. Existing
-policy functions and TMS write gates remain deterministic and authoritative.
-"""
+"""LangGraph orchestration for NDR conversations with durable thread memory."""
 from __future__ import annotations
 
 import os
-import sqlite3
 from pathlib import Path
 from typing import TypedDict
 
+import aiosqlite
 from langchain_core.prompts import ChatPromptTemplate
-from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
 from .agent import classify as deterministic_classify
 
-INTENTS = {
-    "opt_out", "close_politely", "no_promise", "redirect", "rto",
-    "prepaid", "address_update", "reattempt", "unknown",
-}
+INTENTS = {"opt_out", "close_politely", "no_promise", "redirect", "rto", "prepaid", "address_update", "reattempt", "unknown"}
 
 
 class IntentResult(BaseModel):
@@ -42,19 +35,15 @@ def _checkpoint_path() -> str:
     configured = os.getenv("NDR_CHECKPOINT_DB")
     if configured:
         return configured
-    main_db = os.getenv("DATABASE_PATH", "dellivery.db")
-    return str(Path(main_db).with_suffix(".langgraph.sqlite3"))
+    return str(Path(os.getenv("DATABASE_PATH", "dellivery.db")).with_suffix(".langgraph.sqlite3"))
 
 
 def _build_llm():
-    """Create an optional LangChain classifier; no key means deterministic mode."""
     if not os.getenv("OPENAI_API_KEY"):
         return None
     from langchain_openai import ChatOpenAI
-
     model = os.getenv("NDR_LLM_MODEL", "gpt-4o-mini")
-    temperature = 0
-    return ChatOpenAI(model=model, temperature=temperature, timeout=12, max_retries=1).with_structured_output(IntentResult)
+    return ChatOpenAI(model=model, temperature=0, timeout=12, max_retries=1).with_structured_output(IntentResult)
 
 
 _prompt = ChatPromptTemplate.from_messages([
@@ -62,12 +51,12 @@ _prompt = ChatPromptTemplate.from_messages([
      "Classify the latest customer message for a delivery NDR support workflow. "
      "Allowed intents: opt_out, close_politely, no_promise, redirect, rto, prepaid, "
      "address_update, reattempt, unknown. Use conversation history only to resolve "
-     "references. Do not decide or execute shipment actions. If uncertain, choose unknown. "
-     "Return only the structured classification."),
+     "references. Never decide or execute shipment actions. If uncertain, choose unknown."),
     ("human", "Recent conversation: {history}\nLatest customer message: {text}"),
 ])
-
 _llm = None
+_graph = None
+_connection = None
 
 
 def _get_llm():
@@ -82,7 +71,6 @@ def _get_llm():
 
 async def _classify_node(state: ConversationState) -> ConversationState:
     text = state.get("text", "")
-    # Deterministic high-risk and known-intent matches always win.
     deterministic = deterministic_classify(text)
     if deterministic != "unknown":
         intent, confidence, rationale = deterministic, 1.0, "deterministic_policy_match"
@@ -92,25 +80,18 @@ async def _classify_node(state: ConversationState) -> ConversationState:
             intent, confidence, rationale = "unknown", 0.0, "llm_not_configured"
         else:
             try:
-                history = state.get("history", [])[-8:]
                 result = await llm.ainvoke(_prompt.format_messages(
-                    history=history, text=text
+                    history=state.get("history", [])[-8:], text=text
                 ))
                 candidate = result.intent if result.intent in INTENTS else "unknown"
-                # Low-confidence model output abstains to the safe fallback.
-                intent = candidate if result.confidence >= float(os.getenv("NDR_INTENT_MIN_CONFIDENCE", "0.70")) else "unknown"
-                confidence = float(result.confidence)
-                rationale = result.rationale[:240]
+                threshold = float(os.getenv("NDR_INTENT_MIN_CONFIDENCE", "0.70"))
+                intent = candidate if result.confidence >= threshold else "unknown"
+                confidence, rationale = float(result.confidence), result.rationale[:240]
             except Exception:
                 intent, confidence, rationale = "unknown", 0.0, "llm_classification_failed"
     history = list(state.get("history", []))
     history.append({"role": "customer", "content": text[:2000]})
-    return {
-        "intent": intent,
-        "confidence": confidence,
-        "rationale": rationale,
-        "history": history[-20:],
-    }
+    return {"intent": intent, "confidence": confidence, "rationale": rationale, "history": history[-20:]}
 
 
 def _build_graph(checkpointer):
@@ -121,23 +102,35 @@ def _build_graph(checkpointer):
     return graph.compile(checkpointer=checkpointer)
 
 
-_db_path = _checkpoint_path()
-Path(_db_path).parent.mkdir(parents=True, exist_ok=True)
-_connection = sqlite3.connect(_db_path, check_same_thread=False)
-_connection.execute("PRAGMA journal_mode=WAL")
-_checkpointer = SqliteSaver(_connection)
-_checkpointer.setup()
-_graph = _build_graph(_checkpointer)
+async def startup():
+    """Open the persistent async SQLite checkpoint store once per app process."""
+    global _connection, _graph
+    if _graph is not None:
+        return
+    path = _checkpoint_path()
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    _connection = await aiosqlite.connect(path)
+    _checkpointer = AsyncSqliteSaver(_connection)
+    await _checkpointer.setup()
+    _graph = _build_graph(_checkpointer)
+
+
+async def shutdown():
+    global _connection, _graph
+    _graph = None
+    if _connection is not None:
+        await _connection.close()
+        _connection = None
 
 
 async def classify_message(conversation_id: str, text: str) -> dict:
-    """Classify one turn using durable thread-scoped LangGraph checkpoint memory."""
+    """Classify one turn using durable, conversation-scoped LangGraph memory."""
+    if _graph is None:
+        await startup()
     result = await _graph.ainvoke(
         {"conversation_id": conversation_id, "text": text},
         config={"configurable": {"thread_id": conversation_id}},
     )
-    return {
-        "intent": result.get("intent", "unknown"),
-        "confidence": result.get("confidence", 0.0),
-        "rationale": result.get("rationale", ""),
-    }
+    return {"intent": result.get("intent", "unknown"),
+            "confidence": result.get("confidence", 0.0),
+            "rationale": result.get("rationale", "")}
