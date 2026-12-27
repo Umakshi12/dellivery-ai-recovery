@@ -23,6 +23,8 @@ export type ConversationDetail = {
 export type MetricSummary = {
   total: number; contacted: number; reply_rate_pct: number; resolved: number;
   rescued_pct: number; reattempt_success_pct?: number | null; human_review: number; opted_out: number;
+  replied?: number; escalations?: number; writes_succeeded?: number; wrong_write_backs?: number;
+  time_to_resolve_seconds?: number | null; cost_per_rescue_inr?: number | null;
 };
 
 export const api = {
@@ -32,7 +34,7 @@ export const api = {
     catch (error) { operatorAuthorization = ""; throw error; }
   },
   clearOperatorCredentials: () => { operatorAuthorization = ""; },
-  start: (awb: string) => request<{conversation_id:string;messages:{text:string}[]}>("/api/chat/start", {method:"POST",body:JSON.stringify({awb})}),
+  start: (awb: string) => request<{conversation_id:string;messages:{text:string}[];opted_out?:boolean}>("/api/chat/start", {method:"POST",body:JSON.stringify({awb})}),
   send: (id: string, text: string) => request<{messages:{text:string}[]}>(`/api/chat/${encodeURIComponent(id)}/messages`, {method:"POST",body:JSON.stringify({text})}),
   conversations: () => request<Conversation[]>("/api/ops/conversations"),
   detail: (id: string) => request<ConversationDetail>(`/api/ops/conversations/${encodeURIComponent(id)}`),

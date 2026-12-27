@@ -36,6 +36,9 @@ def client(monkeypatch):
         return ndr, m.tms
 
     monkeypatch.setattr(m, "ndr_for", fake_ndr)
+    # /api/chat/start builds the demo NDR itself: give it its own number so a
+    # STOP test cannot suppress the demo chat for later tests or local runs.
+    monkeypatch.setenv("DEMO_CUSTOMER_PHONE", "9" + uuid.uuid4().hex[:9])
     client = TestClient(app)
     credentials = (os.getenv("OPS_USERNAME") + ":" + os.getenv("OPS_PASSWORD")).encode()
     client.headers.update({"Authorization": "Basic " + base64.b64encode(credentials).decode()})
