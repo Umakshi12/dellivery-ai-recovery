@@ -1,5 +1,6 @@
 import json, os, sqlite3, threading, uuid
 from datetime import datetime, timezone
+from .pii import mask_pii
 DB=os.getenv('DATABASE_PATH','dellivery.db'); lock=threading.RLock()
 
 def conn():
@@ -18,21 +19,11 @@ def init():
   if 'phone_hash' not in cols: c.execute('ALTER TABLE conversations ADD COLUMN phone_hash TEXT')
 
 def add_event(awb,cid,event,detail=''):
- with lock,conn() as c: c.execute('INSERT INTO timeline(awb,conversation_id,event,detail,created_at) VALUES(?,?,?,?,?)',(awb,cid,event,detail,datetime.now(timezone.utc).isoformat()))
+ with lock,conn() as c: c.execute('INSERT INTO timeline(awb,conversation_id,event,detail,created_at) VALUES(?,?,?,?,?)',(awb,cid,event,mask_pii(detail),datetime.now(timezone.utc).isoformat()))
 
 def add_message(cid,role,text):
- # Persist a useful transcript without raw phone, street address or pincode data.
- import re
- safe=text
- addr_like=bool(re.search(r'(?i)(flat|house|plot|door|address|pincode|pin\s*[:#-]?\s*\d|पता|पिनकोड|முகவரி|பின்கோடு)',text) or re.search(r'(?<!\d)\d{5,6}(?!\d)',text))
- if role=='customer' and addr_like:
-  safe='[CUSTOMER ADDRESS DETAILS REDACTED]'
- elif role=='agent' and re.search(r'(?<!\d)\d{5,6}(?!\d)',text):
-  # Agent text echoing customer data (address confirmation) carries PII; canned copy does not.
-  safe='[ADDRESS CONFIRMATION REDACTED]'
- else:
-  safe=re.sub(r'(?<!\d)(?:\+?91[- ]?)?[6-9]\d{9}(?!\d)','[PHONE]',safe)
-  safe=re.sub(r'(?<!\d)\d{5,6}(?!\d)','[PIN]',safe)
+ # Raw customer content is never persisted. PII masking applies to both roles.
+ safe=mask_pii(text)
  now=datetime.now(timezone.utc).isoformat()
  with lock,conn() as c:
   row=c.execute('SELECT awb FROM conversations WHERE id=?',(cid,)).fetchone()
@@ -46,7 +37,7 @@ def create_conversation(awb,ndr,language='en'):
  phone_hash=hashlib.sha256(str(phone).encode()).hexdigest() if phone else None
  with lock,conn() as c:
   opted=bool(phone_hash and c.execute('SELECT 1 FROM optouts WHERE phone_hash=?',(phone_hash,)).fetchone())
-  c.execute('INSERT INTO conversations(id,awb,ndr_id,brand,language,reason,status,state,context,phone_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(cid,awb,ndr.get('ndr_id'),ndr.get('brand'),language,ndr.get('reason_code'),'opted_out' if opted else 'active','OPTED_OUT' if opted else 'STARTED','{}',phone_hash,now,now))
+  c.execute('INSERT INTO conversations(id,awb,ndr_id,brand,language,reason,status,state,context,phone_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(cid,awb,ndr.get('ndr_id'),ndr.get('brand'),language,'[REDACTED]' if ndr.get('reason_code') is None else ndr.get('reason_code'),'opted_out' if opted else 'active','OPTED_OUT' if opted else 'STARTED','{}',phone_hash,now,now))
  return cid
 
 def get_conversation(cid):
