@@ -16,6 +16,7 @@ After the frontend PR is merged:
    | `TMS_API_KEY` | Key created by `POST /v1/sandbox/tenants` |
    | `MISTRAL_API_KEY` | Hosted Mistral API key |
    | `OPTOUT_HASH_SECRET` | Long random secret; keep stable across deploys |
+   | `PII_ENCRYPTION_KEY` | Fernet key used to encrypt pending address context at rest; keep stable across deploys |
    | `OPS_USERNAME` | Operator console username |
    | `OPS_PASSWORD` | Long random operator password; never commit or paste into chat |
    | `NDR_LLM_PROVIDER` | `mistral` |
@@ -25,7 +26,7 @@ After the frontend PR is merged:
 4. In the frontend static site's Environment tab, set `VITE_API_BASE_URL` to the backend URL, e.g. `https://dellivery-ai-recovery.onrender.com`.
 5. Deploy the Blueprint. Do not put TMS or Mistral keys in frontend variables or source control.
 
-The operator dashboard and `/api/ops/*` routes require HTTP Basic credentials. Public browser chat is restricted to the synthetic `DLV-DEMO-001` shipment; live AWBs must enter through a verified customer channel. TMS webhooks fail closed until a shared-secret header is configured and verified; use authenticated operator NDR polling meanwhile.
+Generate a Fernet key with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and set it as `PII_ENCRYPTION_KEY` in Render. Never rotate it without a planned data re-encryption/migration. The operator dashboard and `/api/ops/*` routes require HTTP Basic credentials. Public browser chat is restricted to the synthetic `DLV-DEMO-001` shipment; live AWBs must enter through a verified customer channel. TMS webhooks fail closed until a shared-secret header is configured and verified; use authenticated operator NDR polling meanwhile.
 
 ## Deployment smoke test
 
