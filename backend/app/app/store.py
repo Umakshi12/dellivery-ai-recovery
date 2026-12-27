@@ -1,7 +1,30 @@
 import json, os, sqlite3, threading, uuid
 from datetime import datetime, timezone
+from cryptography.fernet import Fernet, InvalidToken
 from .pii import mask_pii
 DB=os.getenv('DATABASE_PATH','dellivery.db'); lock=threading.RLock()
+
+def _fernet():
+ key=os.getenv("PII_ENCRYPTION_KEY")
+ if not key:
+  if os.getenv("APP_ENV","").lower()=="production":
+   raise RuntimeError("PII_ENCRYPTION_KEY is required in production")
+  return None
+ return Fernet(key.encode())
+
+def _encrypt_context(value):
+ raw=json.dumps(value,ensure_ascii=False)
+ cipher=_fernet()
+ return "fernet:"+cipher.encrypt(raw.encode()).decode() if cipher else raw
+
+def _decrypt_context(value):
+ raw=value or "{}"
+ if raw.startswith("fernet:"):
+  cipher=_fernet()
+  if not cipher: raise RuntimeError("PII_ENCRYPTION_KEY is required to read encrypted conversation context")
+  try: raw=cipher.decrypt(raw[7:].encode()).decode()
+  except InvalidToken as exc: raise RuntimeError("Unable to decrypt conversation context; check PII_ENCRYPTION_KEY") from exc
+ return json.loads(raw)
 
 def conn():
  c=sqlite3.connect(DB,check_same_thread=False); c.row_factory=sqlite3.Row; return c
@@ -17,6 +40,14 @@ def init():
   CREATE TABLE IF NOT EXISTS telegram_links(chat_id TEXT PRIMARY KEY, conversation_id TEXT, awb TEXT, created_at TEXT);""")
   cols={r['name'] for r in c.execute('PRAGMA table_info(conversations)')}
   if 'phone_hash' not in cols: c.execute('ALTER TABLE conversations ADD COLUMN phone_hash TEXT')
+  # Encrypt legacy/plaintext context rows when an encryption key is configured.
+  cipher=_fernet()
+  if cipher:
+   for row in c.execute("SELECT id,context FROM conversations").fetchall():
+    raw=row["context"] or "{}"
+    if not raw.startswith("fernet:"):
+     encrypted="fernet:"+cipher.encrypt(raw.encode()).decode()
+     c.execute("UPDATE conversations SET context=? WHERE id=?",(encrypted,row["id"]))
 
 def add_event(awb,cid,event,detail=''):
  with lock,conn() as c: c.execute('INSERT INTO timeline(awb,conversation_id,event,detail,created_at) VALUES(?,?,?,?,?)',(awb,cid,event,mask_pii(detail),datetime.now(timezone.utc).isoformat()))
@@ -50,8 +81,8 @@ def update_conversation(cid,**kw):
  kw['updated_at']=datetime.now(timezone.utc).isoformat(); fields=','.join(f'{k}=?' for k in kw)
  with lock,conn() as c: c.execute(f'UPDATE conversations SET {fields} WHERE id=?',(*kw.values(),cid))
 
-def get_context(row): return json.loads(row.get('context') or '{}')
-def set_context(cid,ctx): update_conversation(cid,context=json.dumps(ctx,ensure_ascii=False))
+def get_context(row): return _decrypt_context(row.get('context') or '{}')
+def set_context(cid,ctx): update_conversation(cid,context=_encrypt_context(ctx))
 def messages(cid):
  with conn() as c: return [dict(x) for x in c.execute('SELECT * FROM messages WHERE conversation_id=? ORDER BY id',(cid,))]
 def timeline(awb):
