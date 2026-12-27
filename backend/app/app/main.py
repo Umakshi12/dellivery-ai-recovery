@@ -177,6 +177,7 @@ async def respond(cid,text):
                 else:
                     key=hashlib.sha256(json.dumps(addr,sort_keys=True).encode()).hexdigest()[:12]
                     await write_action(row,"address",addr,f"{awb}:address:{key}")
+                    ctx.pop("address",None)
                     store.update_conversation(cid,status="resolved",state="RESOLVED"); msg=localized(lang,"address_done")
             elif pending=="prepaid":
                 # Sandbox schema: {"mode":"prepaid"} - {"payment_mode":"PREPAID"} is rejected with BAD_MODE.
@@ -192,7 +193,7 @@ async def respond(cid,text):
             event(row["awb"],cid,"HANDOFF","write_unconfirmed")
         store.add_message(cid,"agent",msg); return [{"text":msg}]
     if pending and is_no(text):
-        ctx.pop("pending_action",None); store.set_context(cid,ctx); msg=localized(lang,"handoff")
+        ctx.pop("pending_action",None); ctx.pop("address",None); store.set_context(cid,ctx); msg=localized(lang,"handoff")
         store.update_conversation(cid,status="human_review",state="HUMAN_REVIEW")
         event(row["awb"],cid,"HANDOFF","customer_declined")
         store.add_message(cid,"agent",msg); return [{"text":msg}]
