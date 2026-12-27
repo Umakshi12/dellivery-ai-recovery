@@ -1,25 +1,39 @@
 import pytest
 
 from app import store, workflow
+from app.agent import classify
 
 
 @pytest.mark.asyncio
-async def test_stop_is_deterministic_and_never_delegated_to_llm(monkeypatch):
-    def unexpected_llm():
-        raise AssertionError("STOP must not invoke the LLM")
-
-    monkeypatch.setattr(workflow, "_get_llm", unexpected_llm)
+async def test_stop_is_deterministic_without_any_model_dependency():
     result = await workflow._classify_node({"text": "STOP"})
     assert result["intent"] == "opt_out"
     assert result["confidence"] == 1.0
+    assert result["classifier"] == "safety"
 
 
 @pytest.mark.asyncio
-async def test_unknown_intent_abstains_without_provider_key(monkeypatch):
-    monkeypatch.setattr(workflow, "_get_llm", lambda: None)
+async def test_unknown_intent_abstains_with_predefined_rules():
     result = await workflow._classify_node({"text": "Can you help me with this parcel?"})
     assert result["intent"] == "unknown"
-    assert result["rationale"] == "llm_not_configured"
+    assert result["rationale"] == "multilingual_rule_classifier"
+    assert result["classifier"] == "rules"
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("Please deliver tomorrow morning", "reattempt"),
+        ("कल सुबह डिलीवरी चाहिए", "reattempt"),
+        ("நாளை காலை டெலிவரி வேண்டும்", "reattempt"),
+        ("address galat hai, 12 MG Road 110001", "address_update"),
+        ("முகவரி தவறு, 12 MG Road 600001", "address_update"),
+        ("STOP", "opt_out"),
+        ("ऑनलाइन भुगतान करना है", "prepaid"),
+    ],
+)
+def test_predefined_intent_rules_cover_supported_languages(message, expected):
+    assert classify(message) == expected
 
 
 @pytest.mark.asyncio
