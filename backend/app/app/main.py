@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 load_dotenv()  # local .env; Render/production env vars already set are never overridden
 from . import store
-from .agent import classify, extract_address, parse_day_slot, localized, is_yes, is_no, day_ok, mentions_day
+from .agent import extract_address, parse_day_slot, localized, is_yes, is_no, day_ok, mentions_day
+from .workflow import classify_message
 from .tms import TMSClient
 from . import telegram_bot as tg
 
@@ -85,7 +86,10 @@ async def respond(cid,text):
     elif re.search(r"\b(haan|han|kal|parso|aaj|nahi|theek|sahi)\b",text,re.I): lang="hinglish"
     store.update_conversation(cid,language=lang); store.add_message(cid,"customer",text)
     event(row["awb"],cid,"CUSTOMER_MESSAGE_RECEIVED","message redacted")
-    intent=classify(text); ctx=store.get_context(row); awb=row["awb"]
+    classification=await classify_message(cid,text)
+    intent=classification["intent"]
+    event(row["awb"],cid,"INTENT_CLASSIFIED",f'{intent}:{classification["confidence"]:.2f}')
+    ctx=store.get_context(row); awb=row["awb"]
     if intent=="opt_out":
         if row.get("phone_hash"): store.add_optout(row["phone_hash"])
         if clients.get(cid,tms).configured():
