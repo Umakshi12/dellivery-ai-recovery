@@ -14,15 +14,24 @@ Multilingual NDR recovery pilot for D2C shipments. FastAPI backend, LangChain + 
 
 ## Backend quick start
 
+Run these commands from the repository root:
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
 pip install -r requirements.txt
 cp .env.example .env
-uvicorn app.main:app --reload
+ollama pull mistral
+ollama serve
 ```
 
-Run the command from `backend/app` (or set `PYTHONPATH=backend/app` from the repository root). API docs are at `http://localhost:8000/docs`.
+In a second terminal, from the repository root:
+
+```bash
+uvicorn app.main:app --app-dir backend/app --reload
+```
+
+API docs are at `http://localhost:8000/docs`. On Windows PowerShell, use `Copy-Item .env.example .env` instead of `cp`.
 
 ## Open-weight LLM
 
