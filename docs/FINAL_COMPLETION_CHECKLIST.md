@@ -88,6 +88,7 @@ This checklist is the execution tracker. The full project context, architecture,
 
 
 - [x] Protect operator dashboard and `/api/ops/*` with server-side HTTP Basic authentication; add sign-in UI and fail-closed behavior when credentials are missing.
+- [x] Encrypt pending address context at rest with Fernet; migrate legacy plaintext context rows when a stable `PII_ENCRYPTION_KEY` is configured.
 - [x] Restrict public browser chat to synthetic `DLV-DEMO-001`; live AWBs cannot be initiated by unauthenticated users.
 - [x] Disable unauthenticated TMS webhooks by default; require a shared-secret header and use authenticated NDR polling until webhook auth semantics are verified.
 
@@ -98,7 +99,7 @@ This checklist is the execution tracker. The full project context, architecture,
 - [x] Add conversation-scoped LangGraph SQLite checkpoint memory; verify checkpoint state survives a close/reopen cycle.
 - [x] Mask explicit name declarations, phone numbers, emails, government-ID-like values, payment-card-like values, PIN codes and address-bearing messages before model prompts and transcript/timeline storage.
 - [x] Redact PII from operation audit results; use keyed HMAC for opt-out phone lookup and retain compatibility with legacy opt-out hashes.
-- [x] Merge backend Mistral/LangGraph/memory/PII work into `main` via PR #1. Backend CI: 38 tests passed on the current code commit.
+- [x] Merge backend Mistral/LangGraph/memory/PII work into `main` via PR #1. Backend CI: 39 tests passed on the current code commit.
 - [x] Merge React/Vite operations console, customer chat, frontend CI and separate Render static site into `main` via PR #5. Frontend type-check/build and backend tests passed on the PR head.
 - [x] Update Render Blueprint with persistent backend/checkpoint disk, hosted Mistral configuration, secret placeholders, frontend static site and CORS origin.
 - [x] Update README and deployment guide.
