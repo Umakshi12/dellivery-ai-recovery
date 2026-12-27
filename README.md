@@ -107,7 +107,7 @@ Both return `messages: [{"text":"..."}]`.
 
 ## Safety boundary
 
-The LLM classifies intent only. Python enforces STOP/opt-out, allowed action policy, confirmation, reattempt date/slot constraints, PIN serviceability and TMS write verification. The model cannot directly call TMS write endpoints or promise a delivery outcome. TMS operations use idempotency keys and read-after-ambiguous-write reconciliation.
+The deterministic multilingual rules classify intent; no model API is called. Python enforces STOP/opt-out, allowed action policy, confirmation, reattempt date/slot constraints, PIN serviceability and TMS write verification. Predefined templates handle supported English, Hindi, Hinglish and Tamil flows; unknown or ambiguous messages must clarify or hand off. TMS operations use idempotency keys and read-after-ambiguous-write reconciliation.
 
 ## Known pilot limitations
 
