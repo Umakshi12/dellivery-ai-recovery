@@ -207,3 +207,26 @@ async def classify_message(conversation_id: str, text: str, language: str = "unk
             "classifier": result.get("classifier", "unknown"),
             "matched_cases": len(examples),
             "memory": result.get("memory", {})}
+
+
+async def probe_llm() -> dict:
+    """Actively test the configured provider; never expose credentials."""
+    provider = os.getenv("NDR_LLM_PROVIDER", "ollama").strip().lower()
+    model = os.getenv("NDR_LLM_MODEL", "mistral" if provider == "ollama" else "mistral-small-latest")
+    llm = _get_llm()
+    if llm is None:
+        return {"configured": False, "reachable": False, "provider": provider, "model": model,
+                "detail": "Provider is not configured or required credentials are missing."}
+    try:
+        result = await llm.ainvoke(_prompt.format_messages(
+            language="en", reason_code="CUSTOMER_NOT_REACHABLE",
+            case_examples=[], history=[],
+            text="I can receive the parcel tomorrow morning."
+        ))
+        valid = result.intent in INTENTS
+        return {"configured": True, "reachable": bool(valid), "provider": provider, "model": model,
+                "sample_intent": result.intent if valid else "unknown",
+                "confidence": float(result.confidence)}
+    except Exception as exc:
+        return {"configured": True, "reachable": False, "provider": provider, "model": model,
+                "detail": f"{type(exc).__name__}: {str(exc)[:240]}"}
