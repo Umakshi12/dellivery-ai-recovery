@@ -1,6 +1,6 @@
 import pytest
 
-from app import workflow
+from app import store, workflow
 
 
 @pytest.mark.asyncio
@@ -24,6 +24,7 @@ async def test_unknown_intent_abstains_without_provider_key(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_langgraph_memory_is_scoped_to_conversation():
+    store.init()
     cid = "workflow-memory-test-conversation"
     first = await workflow.classify_message(cid, "Please reschedule my delivery")
     second = await workflow.classify_message(cid, "tomorrow morning")
