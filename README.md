@@ -62,6 +62,17 @@ npm run dev
 
 Set `VITE_API_BASE_URL=http://localhost:8000` in `frontend/.env` for local development. Build with `npm run build`.
 
+## Telegram bot
+
+The Telegram adapter is included in the FastAPI backend and reuses the same conversation agent, memory, policy checks, opt-out handling, TMS write-back and operator takeover as the web chat.
+
+1. Create a bot with Telegram's **@BotFather** and copy its token.
+2. Set `TELEGRAM_BOT_TOKEN` in your local `.env` or the Render backend environment. Never commit the token.
+3. Start the backend. When the token is present, the API process starts Telegram long polling automatically.
+4. Open the bot and send `/start DLV-DEMO-001` (or send the demo AWB directly) to test the sandbox conversation.
+
+Telegram is a separate customer channel from the browser chat. The browser chat remains a demo wizard. Before allowing real customer shipments through a public bot, add customer identity/phone verification and confirm the live TMS authorization policy; an AWB alone should not be treated as proof of shipment ownership.
+
 ## Required evaluation hooks
 
 - `POST /api/eval/conversations` body `{"awb":"...","tms_api_key":"..."}`
