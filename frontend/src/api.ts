@@ -1,10 +1,10 @@
 const API = import.meta.env.VITE_API_BASE_URL ?? "";
+let operatorAuthorization = "";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-  });
+  const headers: Record<string, string> = { "Content-Type": "application/json", ...(init?.headers as Record<string, string> ?? {}) };
+  if (path.startsWith("/api/ops/") && operatorAuthorization) headers.Authorization = operatorAuthorization;
+  const response = await fetch(`${API}${path}`, { ...init, headers });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.detail ?? `Request failed (${response.status})`);
   return body as T;
@@ -26,6 +26,12 @@ export type MetricSummary = {
 };
 
 export const api = {
+  authenticate: async (username: string, password: string) => {
+    operatorAuthorization = "Basic " + btoa(username + ":" + password);
+    try { await request<MetricSummary>("/api/ops/metrics"); }
+    catch (error) { operatorAuthorization = ""; throw error; }
+  },
+  clearOperatorCredentials: () => { operatorAuthorization = ""; },
   start: (awb: string) => request<{conversation_id:string;messages:{text:string}[]}>("/api/chat/start", {method:"POST",body:JSON.stringify({awb})}),
   send: (id: string, text: string) => request<{messages:{text:string}[]}>(`/api/chat/${encodeURIComponent(id)}/messages`, {method:"POST",body:JSON.stringify({text})}),
   conversations: () => request<Conversation[]>("/api/ops/conversations"),
