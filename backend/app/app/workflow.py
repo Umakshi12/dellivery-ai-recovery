@@ -129,6 +129,10 @@ async def classify_message(conversation_id: str, text: str) -> dict:
     if _graph is None:
         await startup()
     transcript = store.messages(conversation_id)
+    # respond() persists the inbound turn immediately before classification;
+    # the graph node appends that current turn itself.
+    if transcript and transcript[-1]["role"] == "customer":
+        transcript = transcript[:-1]
     history = [{"role": item["role"], "content": item["text"]} for item in transcript[-20:]]
     result = await _graph.ainvoke(
         {"conversation_id": conversation_id, "text": text, "history": history},
