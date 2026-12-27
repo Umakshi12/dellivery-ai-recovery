@@ -29,3 +29,24 @@
 .wizard-options button:disabled{opacity:.5;cursor:not-allowed}
 .wizard-help{margin:8px 0 0;color:var(--soft);font-size:11px;line-height:1.5}
 .quick-replies{margin-top:9px}
+
+/* Operations workspace: keep KPIs visible while each work panel scrolls independently. */
+@media (min-width: 951px) {
+  html, body, #root { min-height: 100%; }
+  .app-shell { min-height: 100vh; }
+  .topbar { position: sticky; top: 0; z-index: 30; background: rgba(9,18,22,.97); backdrop-filter: blur(12px); }
+  .metrics-grid { position: sticky; top: 76px; z-index: 20; padding: 8px 0 12px; margin: 0; background: rgba(9,18,22,.97); }
+  .workspace { height: calc(100vh - 345px); min-height: 390px; align-items: stretch; }
+  .queue-panel, .detail-panel { height: 100%; min-height: 0; max-height: 100%; }
+  .queue-list { min-height: 0; overscroll-behavior: contain; }
+  .detail-panel { overflow-y: auto; overscroll-behavior: contain; }
+  .transcript { flex: 0 0 205px; }
+  .operator-controls { position: sticky; bottom: 0; background: rgba(16,28,33,.98); }
+}
+@media (max-width: 950px) {
+  .metrics-grid { position: static; }
+  .workspace { height: auto; }
+  .queue-panel, .detail-panel { max-height: none; }
+  .queue-list { max-height: 48vh; }
+  .detail-panel { overflow: visible; }
+}
