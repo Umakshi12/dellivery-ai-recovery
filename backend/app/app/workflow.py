@@ -119,7 +119,7 @@ async def _classify_node(state: ConversationState) -> ConversationState:
                     for item in state.get("history", [])[-8:]
                 ]
                 result = await llm.ainvoke(_prompt.format_messages(
-                    history=safe_history, text=mask_pii(raw_text)
+                    history=safe_history, text=safe_text
                 ))
                 candidate = result.intent if result.intent in INTENTS else "unknown"
                 threshold = float(os.getenv("NDR_INTENT_MIN_CONFIDENCE", "0.70"))
