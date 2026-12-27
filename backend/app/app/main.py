@@ -252,7 +252,13 @@ async def eval_message(cid:str,req:Message):
 
 @app.post("/api/chat/start")
 async def chat_start(req:ChatStart):
-    ndr,client=await ndr_for(req.awb,os.getenv("TMS_API_KEY","")); cid=create_conversation(req.awb,ndr,client)
+    # Public browser chat is a non-production demo only. Live shipment
+    # conversations must be initiated by a verified channel/provider.
+    if req.awb != "DLV-DEMO-001":
+        raise HTTPException(403,"Live customer conversations must start through a verified messaging channel")
+    ndr={"ndr_id":"NDR-DEMO-001","awb":req.awb,"brand":"Demo Brand","reason_code":"CUSTOMER_NOT_REACHABLE","customer":{"phone":"9000000000","preferred_language":"en"}}
+    client=TMSClient()
+    cid=create_conversation(req.awb,ndr,client)
     if store.get_conversation(cid)["opted_out"]: return {"conversation_id":cid,"messages":[]}
     return {"conversation_id":cid,"messages":[{"text":store.messages(cid)[-1]["text"]}]}
 
@@ -357,7 +363,8 @@ async def poll_ndr():
 @app.post("/api/tms/webhook")
 async def tms_webhook(payload:dict,x_webhook_secret:str|None=Header(default=None)):
     secret=os.getenv("TMS_WEBHOOK_SECRET")
-    if secret and x_webhook_secret!=secret: raise HTTPException(401,"Invalid webhook secret")
+    if not secret: raise HTTPException(503,"TMS webhook authentication is not configured; use authenticated NDR polling")
+    if not x_webhook_secret or not hmac.compare_digest(x_webhook_secret,secret): raise HTTPException(401,"Invalid webhook secret")
     ndr=payload.get("data",payload); nid=ndr.get("ndr_id") or ndr.get("id") or ndr.get("awb")
     if store.get_by_ndr(nid): return {"accepted":True,"duplicate":True}
     return {"accepted":True,"conversation_id":create_conversation(ndr["awb"],ndr,tms)}
