@@ -10,7 +10,11 @@ NDR_LLM_BASE_URL=http://localhost:11434/v1
 NDR_LLM_MODEL=mistral
 ```
 
-For Mistral's hosted API, use `NDR_LLM_PROVIDER=mistral`, set `MISTRAL_API_KEY`, and optionally set `NDR_LLM_MODEL=mistral-small-latest`. For another OpenAI-compatible open-weight host, use `NDR_LLM_PROVIDER=openai_compatible`, `NDR_LLM_BASE_URL`, `NDR_LLM_API_KEY`, and `NDR_LLM_MODEL`. The provider must expose OpenAI-compatible chat completions and structured output / JSON schema support. If the model is unavailable, classification safely falls back to deterministic rules and unknown intents go to the existing clarification/handoff path.
+For Mistral's hosted API, use `NDR_LLM_PROVIDER=mistral`, set `MISTRAL_API_KEY`, and optionally set `NDR_LLM_MODEL=mistral-small-latest`. For another OpenAI-compatible open-weight host, use `NDR_LLM_PROVIDER=openai_compatible`, `NDR_LLM_BASE_URL`, `NDR_LLM_API_KEY`, and `NDR_LLM_MODEL`. The provider must expose OpenAI-compatible chat completions and structured output / JSON schema support. Every ordinary customer message is classified LLM-first. Mandatory STOP and abuse safety overrides remain deterministic and bypass the model. If the model is unavailable or the call fails, the backend falls back to the deterministic classifier; the classification audit records whether the result came from the LLM, a safety override or fallback. The endpoint `GET /api/llm/status` actively probes the configured model and returns provider reachability without exposing credentials.
+
+## Historical case matching
+
+Set `NDR_CASES_PATH` to a ZIP containing `sample_conversations.jsonl` or a JSONL file with the labelled conversation records. The retriever ranks up to three examples using message token overlap plus language and NDR-reason agreement. Example transcripts are PII-masked before they enter the model prompt. If the file is missing, the agent remains operational without retrieved examples. Never include the current evaluation case among its own retrieval examples; use a held-out split or leave-one-out evaluation to avoid label leakage.
 
 Ollama is best for local development. A Render deployment cannot assume an Ollama daemon exists on the web service; use a separately hosted model endpoint and configure its URL/key as Render environment variables. Do not put keys in the frontend or commit them.
 
