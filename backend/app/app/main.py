@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 load_dotenv()  # local .env; Render/production env vars already set are never overridden
 from . import store
 from .agent import extract_address, parse_day_slot, localized, is_yes, is_no, day_ok, mentions_day
-from .workflow import classify_message, startup as workflow_startup, shutdown as workflow_shutdown
+from .workflow import classify_message, probe_llm, startup as workflow_startup, shutdown as workflow_shutdown
 from .tms import TMSClient
 from . import telegram_bot as tg
 
@@ -237,6 +237,11 @@ tg.set_handlers(ndr_for=ndr_for,create_conversation=create_conversation,respond=
 
 @app.get("/health")
 def health(): return {"status":"ok","tms_configured":tms.configured(),"telegram":tg.enabled()}
+
+@app.get("/api/llm/status")
+async def llm_status():
+    """Actively verify the configured LLM provider; never returns API keys."""
+    return await probe_llm()
 
 @app.post("/api/eval/conversations")
 async def eval_start(req:Start):
