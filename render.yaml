@@ -43,6 +43,10 @@ services:
         sync: false
       - key: OPTOUT_HASH_SECRET
         sync: false
+      - key: OPS_USERNAME
+        sync: false
+      - key: OPS_PASSWORD
+        sync: false
 
   - type: web
     name: dellivery-ai-recovery-frontend
