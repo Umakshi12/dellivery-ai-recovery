@@ -6,7 +6,7 @@ Multilingual NDR recovery pilot for D2C shipments. FastAPI service with a determ
 
 Start with **[docs/PROJECT_MASTER_DOCUMENT.md](docs/PROJECT_MASTER_DOCUMENT.md)** for the complete project record: problem statement, requirements, architecture, scope, safety, evaluation results, milestone status, deployment, demo walkthrough, risks, and definition of done.
 
-Use **[docs/FINAL_COMPLETION_CHECKLIST.md](docs/FINAL_COMPLETION_CHECKLIST.md)** as the live execution checklist. Supporting technical notes: [discovery](docs/discovery.md), [architecture](docs/architecture.md), [safety](docs/safety.md), [evaluation](docs/evaluation.md), [TMS sandbox checklist](docs/TMS_SANDBOX_CHECKLIST.md), [deployment](docs/DEPLOYMENT.md), and [demo walkthrough](docs/walkthrough.md).
+Use **[docs/FINAL_COMPLETION_CHECKLIST.md](docs/FINAL_COMPLETION_CHECKLIST.md)** as the live execution checklist. Supporting technical notes: [discovery](docs/discovery.md), [architecture](docs/architecture.md), [safety](docs/safety.md), [evaluation](docs/evaluation.md), [TMS sandbox checklist](docs/TMS_SANDBOX_CHECKLIST.md), [TMS bootstrap](docs/TMS_BOOTSTRAP.md), [deployment](docs/DEPLOYMENT.md), and [demo walkthrough](docs/walkthrough.md).
 
 ## Quick start
 
@@ -14,10 +14,24 @@ Use **[docs/FINAL_COMPLETION_CHECKLIST.md](docs/FINAL_COMPLETION_CHECKLIST.md)**
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
 pip install -r requirements.txt
+```
+
+The backend package and its evaluation scripts live in `backend/app`. To create a sandbox tenant and safely inspect the first open NDR page, run:
+
+```bash
+cd backend/app
+python evals/bootstrap_tms.py
+```
+
+This creates a disposable tenant, saves its API key to the local `.env`, fetches open NDRs and the first shipment timeline, and prints only redacted customer data. It performs **no shipment writes and sends no customer messages**. Keep `.env` private and never commit it.
+
+Then start the API from `backend/app`:
+
+```bash
 uvicorn app.main:app --reload
 ```
 
-Open `http://localhost:8000` for the ops console, `/chat` for customer chat and `/docs` for API docs. Copy `.env.example` to `.env` (read at startup) and configure a sandbox tenant key before live TMS testing. Without live credentials, only `DLV-DEMO-001` is available and writes are simulated.
+Open `http://localhost:8000` for the ops console, `/chat` for customer chat and `/docs` for API docs. Without live credentials, only `DLV-DEMO-001` is available and writes are simulated.
 
 ## Operations console
 
@@ -54,7 +68,7 @@ The recorded local results are 18 passing tests, 300/300 first-turn classificati
 
 ## Pilot limitations
 
-- The full 300-conversation replay through the live evaluation hooks is still open; the 20/20 acceptance run covers hand-built scenarios, not the whole set.
+- The full 300-conversation replay through the live evaluation hooks is still open; the 20/20 sandbox acceptance run covers hand-built scenarios, not the full set.
 - Customer channels are web chat and (optionally) Telegram; WhatsApp Business integration is deferred pending provider approval.
 - SQLite and the in-process reminder worker are single-instance pilot choices; production should use PostgreSQL and a durable worker/outbox.
 - No external LLM is called; this keeps action decisions deterministic but limits unseen-phrase coverage.
