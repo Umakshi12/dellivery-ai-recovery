@@ -235,10 +235,10 @@ export default function App() {
         {!wizardAction ? <div className="chat-wizard">
           <p className="wizard-label">HOW CAN WE HELP WITH YOUR DELIVERY?</p>
           <div className="wizard-options">
-            <button disabled={chatBusy} onClick={() => { setWizardAction("reattempt"); void sendCustomerText("I want to reschedule delivery"); }}>Reschedule delivery</button>
+            <button disabled={chatBusy} onClick={() => { setWizardAction("reattempt"); void sendCustomerText("I want to reschedule delivery tomorrow"); }}>Reschedule delivery</button>
             <button disabled={chatBusy} onClick={() => { setWizardAction("address"); void sendCustomerText("I need to update my delivery address"); }}>Update address</button>
             <button disabled={chatBusy} onClick={() => { setWizardAction("prepaid"); void sendCustomerText("I want to pay online"); }}>Pay online</button>
-            <button disabled={chatBusy} onClick={() => { setWizardAction("rto"); void sendCustomerText("I want to return this parcel"); }}>Return parcel</button>
+            <button disabled={chatBusy} onClick={() => { setWizardAction("rto"); void sendCustomerText("I want to return it"); }}>Return parcel</button>
           </div>
         </div> : <div className="chat-wizard">
           <div className="wizard-heading"><span className="wizard-label">GUIDED RECOVERY</span><button className="text-button" onClick={() => setWizardAction("")}>Change request</button></div>
