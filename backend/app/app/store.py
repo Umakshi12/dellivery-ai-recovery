@@ -61,8 +61,17 @@ def list_conversations():
 def operation(oid):
  with conn() as c:
   r=c.execute('SELECT * FROM operations WHERE operation_id=?',(oid,)).fetchone(); return dict(r) if r else None
+def _safe_audit_value(value,key=''):
+ sensitive={'address','customer','phone','pincode','pin','email','name','landmark','line1','payment_link'}
+ if key.lower() in sensitive: return '[REDACTED]'
+ if isinstance(value,dict): return {str(k):_safe_audit_value(v,str(k)) for k,v in value.items()}
+ if isinstance(value,list): return [_safe_audit_value(v,key) for v in value]
+ if isinstance(value,str): return mask_pii(value)
+ return value
+
 def save_operation(oid,awb,action,status,result):
- with lock,conn() as c: c.execute('INSERT OR REPLACE INTO operations VALUES(?,?,?,?,?,?)',(oid,awb,action,status,json.dumps(result,default=str),datetime.now(timezone.utc).isoformat()))
+ safe_result=_safe_audit_value(result)
+ with lock,conn() as c: c.execute('INSERT OR REPLACE INTO operations VALUES(?,?,?,?,?,?)',(oid,awb,action,status,json.dumps(safe_result,default=str),datetime.now(timezone.utc).isoformat()))
 def add_optout(phone_hash):
  with lock,conn() as c: c.execute('INSERT OR IGNORE INTO optouts VALUES(?,?)',(phone_hash,datetime.now(timezone.utc).isoformat()))
 def get_by_ndr(ndr_id):
