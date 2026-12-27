@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .pii import mask_pii
 
-TOKEN_RE = re.compile(r"[\\w\\u0900-\\u097f\\u0b80-\\u0bff]+", re.UNICODE)
+TOKEN_RE = re.compile(r"[\w\u0900-\u097f\u0b80-\u0bff]+", re.UNICODE)
 
 
 def _tokens(value: str) -> set[str]:
