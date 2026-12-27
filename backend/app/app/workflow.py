@@ -12,7 +12,8 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
-from .agent import classify as deterministic_classify
+from .agent import classify as deterministic_classify, STOP, ABUSE
+from .case_retrieval import retrieve_case_examples
 from .pii import mask_pii
 from . import store
 
@@ -34,6 +35,9 @@ class ConversationState(TypedDict, total=False):
     history: list[dict[str, str]]
     memory: dict[str, str]
     deterministic_intent: str
+    language: str
+    reason_code: str
+    case_examples: list[dict]
 
 
 def _checkpoint_path() -> str:
@@ -105,14 +109,18 @@ def _get_llm():
 
 async def _classify_node(state: ConversationState) -> ConversationState:
     safe_text = state.get("text", "")
-    # The raw message is never inserted into LangGraph state/checkpoints.
-    deterministic = state.get("deterministic_intent") or deterministic_classify(safe_text)
-    if deterministic != "unknown":
-        intent, confidence, rationale = deterministic, 1.0, "deterministic_policy_match"
+    # Explicit safety intents bypass the model. All other messages are LLM-first.
+    # Deterministic classification is a fallback only when the model is unavailable.
+    if STOP.search(safe_text):
+        intent, confidence, rationale, source = "opt_out", 1.0, "mandatory_stop_override", "safety"
+    elif any(word in safe_text.lower() for word in ABUSE):
+        intent, confidence, rationale, source = "close_politely", 1.0, "abuse_safety_override", "safety"
     else:
         llm = _get_llm()
         if llm is None:
-            intent, confidence, rationale = "unknown", 0.0, "llm_not_configured"
+            intent = deterministic_classify(safe_text)
+            confidence = 0.0 if intent == "unknown" else 0.55
+            rationale, source = "llm_not_configured_deterministic_fallback", "fallback"
         else:
             try:
                 safe_history = [
@@ -120,23 +128,28 @@ async def _classify_node(state: ConversationState) -> ConversationState:
                     for item in state.get("history", [])[-8:]
                 ]
                 result = await llm.ainvoke(_prompt.format_messages(
+                    language=state.get("language", "unknown"),
+                    reason_code=state.get("reason_code", "unknown"),
+                    case_examples=state.get("case_examples", []),
                     history=safe_history, text=safe_text
                 ))
                 candidate = result.intent if result.intent in INTENTS else "unknown"
                 threshold = float(os.getenv("NDR_INTENT_MIN_CONFIDENCE", "0.70"))
                 intent = candidate if result.confidence >= threshold else "unknown"
-                confidence, rationale = float(result.confidence), result.rationale[:240]
+                confidence, rationale, source = float(result.confidence), result.rationale[:240], "llm"
             except Exception:
-                intent, confidence, rationale = "unknown", 0.0, "llm_classification_failed"
+                intent = deterministic_classify(safe_text)
+                confidence = 0.0 if intent == "unknown" else 0.45
+                rationale, source = "llm_call_failed_deterministic_fallback", "fallback"
 
     history = list(state.get("history", []))
     history.append({"role": "customer", "content": safe_text[:2000]})
-    # LangGraph checkpoint contains only masked conversation memory.
     memory = dict(state.get("memory", {}))
     memory["last_intent"] = intent
     memory["turn_count"] = str(int(memory.get("turn_count", "0")) + 1)
+    memory["last_classifier"] = source
     return {"intent": intent, "confidence": confidence, "rationale": rationale,
-            "history": history[-20:], "memory": memory}
+            "classifier": source, "history": history[-20:], "memory": memory}
 
 
 def _build_graph(checkpointer):
@@ -172,7 +185,7 @@ async def shutdown():
         await _connection.close()
         _connection = None
 
-async def classify_message(conversation_id: str, text: str) -> dict:
+async def classify_message(conversation_id: str, text: str, language: str = "unknown", reason_code: str = "unknown") -> dict:
     """Classify a turn using durable conversation-scoped LangGraph memory."""
     if _graph is None:
         await startup()
@@ -181,12 +194,16 @@ async def classify_message(conversation_id: str, text: str) -> dict:
     if transcript and transcript[-1]["role"] == "customer":
         transcript = transcript[:-1]
     history = [{"role": item["role"], "content": mask_pii(item["text"])} for item in transcript[-20:]]
+    examples = retrieve_case_examples(text, language=language, reason_code=reason_code, exclude_case_id=conversation_id)
     result = await _graph.ainvoke(
         {"conversation_id": conversation_id, "text": mask_pii(text),
-         "deterministic_intent": deterministic_classify(text), "history": history},
+         "deterministic_intent": deterministic_classify(text), "history": history,
+         "language": language, "reason_code": reason_code, "case_examples": examples},
         config={"configurable": {"thread_id": conversation_id}},
     )
     return {"intent": result.get("intent", "unknown"),
             "confidence": result.get("confidence", 0.0),
             "rationale": result.get("rationale", ""),
+            "classifier": result.get("classifier", "unknown"),
+            "matched_cases": len(examples),
             "memory": result.get("memory", {})}
