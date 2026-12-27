@@ -13,7 +13,7 @@ Baseline: main
 | M4 LangGraph conversation | State, classification and deterministic policy graph, Postgres checkpoint helper | Foundation implemented; current FastAPI flow still uses legacy policy |
 | M5 Ingestion | CSV/XLSX parser, typed import contract and LangGraph validation/quarantine graph | Foundation implemented; tenant-aware DB upsert, dedupe and worker pending |
 | M6 Customer verification | Phone/name/PIN format validation and OTP schema | Foundation only; OTP provider, rate limiting and end-to-end verification pending |
-| M7 Frontend separation | React operations workspace, customer chat, API client, responsive UI, CORS and separate Render static service | Implemented against existing pilot APIs; CI build pending; auth/RBAC still required |
+| M7 Frontend separation | React operations workspace, customer chat, API client, responsive UI, CORS and separate Render static service | Implemented against existing pilot APIs; frontend CI and backend regression suite passing; auth/RBAC still required |
 | M8 Production hardening | Tenant isolation/RLS, outbox worker, monitoring, backup/restore, security and load tests | Open |
 | M9 Release | Staging deployment, sandbox replay, operator acceptance and explicit traffic approval | Open |
 
@@ -40,4 +40,4 @@ Baseline: main
 
 ## Validation status
 
-Source changes are committed to this branch and GitHub Actions is expected to run. No local npm install/build, Python test run, database migration execution or Render deployment has been claimed. Frontend CI must pass before merge. Backend authentication and tenant isolation remain blockers for public operator access.
+GitHub Actions passed: frontend TypeScript typecheck + Vite production build, and 30 backend tests. No Render deployment, production database migration or live customer-channel activation has been performed. Backend authentication and tenant isolation remain blockers for public operator access.
