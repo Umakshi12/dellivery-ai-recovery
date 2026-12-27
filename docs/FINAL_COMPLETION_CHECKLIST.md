@@ -86,6 +86,11 @@ This checklist is the execution tracker. The full project context, architecture,
 | Production | Hardening, security, backup/restore and explicit approval | **Open** |
 
 
+
+- [x] Protect operator dashboard and `/api/ops/*` with server-side HTTP Basic authentication; add sign-in UI and fail-closed behavior when credentials are missing.
+- [x] Restrict public browser chat to synthetic `DLV-DEMO-001`; live AWBs cannot be initiated by unauthenticated users.
+- [x] Disable unauthenticated TMS webhooks by default; require a shared-secret header and use authenticated NDR polling until webhook auth semantics are verified.
+
 ## 27 Dec 2026 — LLM, memory, PII, frontend and release update
 
 - [x] Add configurable Mistral/open-weight model support through Ollama locally and hosted Mistral/OpenAI-compatible endpoints.
