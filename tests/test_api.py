@@ -39,3 +39,21 @@ def test_operator_api_fails_closed_without_credentials(monkeypatch):
     monkeypatch.delenv("OPS_PASSWORD", raising=False)
     response = TestClient(app).get("/api/ops/metrics")
     assert response.status_code == 503
+
+
+def test_public_chat_cannot_start_a_live_shipment(monkeypatch):
+    monkeypatch.setenv("ENABLE_EVAL_ENDPOINTS", "false")
+    response = TestClient(app).post("/api/chat/start", json={"awb": "LIVE-SHIPMENT-001"})
+    assert response.status_code == 403
+
+
+def test_public_demo_chat_uses_synthetic_shipment():
+    response = TestClient(app).post("/api/chat/start", json={"awb": "DLV-DEMO-001"})
+    assert response.status_code == 200
+    assert response.json()["conversation_id"]
+
+
+def test_tms_webhook_fails_closed_without_shared_secret(monkeypatch):
+    monkeypatch.delenv("TMS_WEBHOOK_SECRET", raising=False)
+    response = TestClient(app).post("/api/tms/webhook", json={"event": "ndr.created", "data": {"awb": "LIVE-SHIPMENT-001"}})
+    assert response.status_code == 503
