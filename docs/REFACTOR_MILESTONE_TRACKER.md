@@ -9,8 +9,8 @@ Baseline: main
 | M0 Repository audit | Inspect committed tree, identify package/deployment mismatch and UI coupling | Complete |
 | M1 Architecture foundation | LangGraph/LangChain modules, frontend boundary, validation and templates | Foundation committed; integration pending |
 | M2 PostgreSQL foundation | SQLAlchemy models, Alembic environment, initial and operational migrations, local Postgres/Redis compose | Foundation committed; migration execution and SQLite data migration pending |
-| M3 Intent intelligence | Structured LangChain intent schema/classifier | Module implemented; API lifecycle wiring and real-model evaluation pending |
-| M4 LangGraph conversation | State, classification and deterministic policy graph, Postgres checkpoint helper | Foundation implemented; current FastAPI flow still uses legacy policy |
+| M3 Intent intelligence | Structured LangChain intent classification with deterministic fallback | Wired into live FastAPI message lifecycle; real-model evaluation with provider credentials pending |
+| M4 LangGraph conversation | Conversation-scoped LangGraph workflow and durable SQLite checkpoints | Wired into live FastAPI message lifecycle; checkpoint tests added; operational PostgreSQL migration/cutover remains pending |
 | M5 Ingestion | CSV/XLSX parser, typed import contract and LangGraph validation/quarantine graph | Foundation implemented; tenant-aware DB upsert, dedupe and worker pending |
 | M6 Customer verification | Phone/name/PIN format validation and OTP schema | Foundation only; OTP provider, rate limiting and end-to-end verification pending |
 | M7 Frontend separation | React operations workspace, customer chat, API client, responsive UI, CORS and separate Render static service | Implemented against existing pilot APIs; frontend CI and backend regression suite passing; auth/RBAC still required |
