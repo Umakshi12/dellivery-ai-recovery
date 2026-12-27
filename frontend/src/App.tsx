@@ -15,6 +15,10 @@ function Metric({ label, value, hint }: { label: string; value: string | number;
 
 export default function App() {
   const [view, setView] = useState<View>("operations");
+  const [operatorReady, setOperatorReady] = useState(false);
+  const [operatorUser, setOperatorUser] = useState("");
+  const [operatorPassword, setOperatorPassword] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
   const [rows, setRows] = useState<Conversation[]>([]);
   const [metrics, setMetrics] = useState<MetricSummary | null>(null);
   const [selected, setSelected] = useState<ConversationDetail | null>(null);
@@ -51,7 +55,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (view !== "operations") return;
+    if (view !== "operations" || !operatorReady) return;
     void refresh();
     const timer = window.setInterval(() => void refresh(), 8000);
     return () => window.clearInterval(timer);
@@ -110,6 +114,25 @@ export default function App() {
     finally { setChatBusy(false); }
   }
 
+  async function handleOperatorLogin(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLoginBusy(true); setError("");
+    try {
+      await api.authenticate(operatorUser.trim(), operatorPassword);
+      setOperatorReady(true); setOperatorPassword("");
+      await refresh();
+    } catch (e) {
+      api.clearOperatorCredentials();
+      setError((e as Error).message || "Operator sign-in failed");
+    } finally { setLoginBusy(false); }
+  }
+
+  function handleOperatorLogout() {
+    api.clearOperatorCredentials();
+    setOperatorReady(false); setSelected(null); setRows([]); setMetrics(null);
+    setOperatorPassword("");
+  }
+
   return <div className="app-shell">
     <header className="topbar">
       <a className="brand" href="#"><span className="brand-mark">D</span><span>Dellivery <em>AI Recovery</em></span></a>
@@ -118,13 +141,22 @@ export default function App() {
         <nav>
           <button className={view === "operations" ? "nav-button active" : "nav-button"} onClick={() => { setView("operations"); setReply(""); }}>Operations</button>
           <button className={view === "customer" ? "nav-button active" : "nav-button"} onClick={() => { setView("customer"); setReply(""); }}>Customer demo</button>
+          {operatorReady && <button className="nav-button" onClick={handleOperatorLogout}>Sign out</button>}
         </nav>
       </div>
     </header>
 
     {error && <div className="alert" role="alert"><span>{error}</span><button onClick={() => setError("")}>Dismiss</button></div>}
 
-    {view === "operations" ? <>
+    {view === "operations" && !operatorReady ? <section className="operator-login panel">
+      <p className="eyebrow">RESTRICTED AREA</p><h1>Operator sign in</h1>
+      <p className="subheading">Enter the operator credentials configured in the backend environment.</p>
+      <form onSubmit={handleOperatorLogin}>
+        <label>Username<input autoComplete="username" value={operatorUser} onChange={(e) => setOperatorUser(e.target.value)} required /></label>
+        <label>Password<input type="password" autoComplete="current-password" value={operatorPassword} onChange={(e) => setOperatorPassword(e.target.value)} required /></label>
+        <button className="button primary" type="submit" disabled={loginBusy || !operatorUser.trim() || !operatorPassword}>{loginBusy ? "Signing in…" : "Sign in to operations"}</button>
+      </form>
+    </section> : view === "operations" ? <>
       <section className="page-heading">
         <div><p className="eyebrow">CONTROL ROOM / NDR RECOVERY</p><h1>Operations overview</h1><p className="subheading">Monitor failed deliveries, conversations and recovery outcomes.</p></div>
         <button className="button secondary" onClick={() => void refresh()} disabled={loading}>↻ Refresh data</button>
