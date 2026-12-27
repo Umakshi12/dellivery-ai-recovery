@@ -16,7 +16,7 @@ Ollama is best for local development. A Render deployment cannot assume an Ollam
 
 ## Memory
 
-LangGraph checkpoints are keyed by `conversation_id` in SQLite (`NDR_CHECKPOINT_DB`). The checkpoint stores a masked recent-turn history, turn count and last classified intent. The application's existing conversation context table separately stores the pending action and the details needed to finish a confirmation flow (for example requested day/slot or corrected address). This lets a conversation continue after an API turn or process restart when the configured disk/database is durable. Memory is conversation-scoped; it is not shared between different AWBs/customers.
+LangGraph checkpoints are keyed by `conversation_id` in SQLite (`NDR_CHECKPOINT_DB`). The checkpoint stores a masked recent-turn history, turn count and last classified intent. The application's existing conversation context table separately stores the pending action and the details needed to finish a confirmation flow (for example requested day/slot or corrected address). Pending context is encrypted at rest with Fernet using `PII_ENCRYPTION_KEY`; the key must remain stable across restarts and must be backed up separately. Legacy plaintext context rows are encrypted during startup when the key is configured. This lets a conversation continue after an API turn or process restart when the configured disk/database is durable. Memory is conversation-scoped; it is not shared between different AWBs/customers.
 
 For a single-instance pilot, keep the database on a persistent Render disk. For multiple instances, replace SQLite checkpointing and the SQLite store with PostgreSQL-backed persistence.
 
