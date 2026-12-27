@@ -3,25 +3,24 @@ services:
     name: dellivery-ai-recovery
     runtime: python
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    startCommand: PYTHONPATH=backend/app uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.2
-      # SQLite lives on the attached disk; without it every redeploy resets pilot state.
-      # Disks need a paid plan — see docs/DEPLOYMENT.md if you deploy on free.
+      # The current pilot still uses SQLite; PostgreSQL cutover is a separate release gate.
       - key: DATABASE_PATH
         value: /var/data/dellivery.db
-      # Verified live sandbox contract (docs/TMS_SANDBOX_CHECKLIST.md).
       - key: TMS_BASE_URL
         value: https://d2fx6o52qv8n2b.cloudfront.net
-      # Eval hooks expose conversation data: keep off until the instance is private.
       - key: ENABLE_EVAL_ENDPOINTS
         value: "false"
       - key: NDR_REMINDER_POLL_SECONDS
         value: "30"
-      # Secrets — set in the Render dashboard, never in this file.
       - key: TMS_API_KEY
         sync: false
       - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      # Set OPENAI_API_KEY only when the LangChain classifier is enabled in the app lifecycle.
+      - key: OPENAI_API_KEY
         sync: false

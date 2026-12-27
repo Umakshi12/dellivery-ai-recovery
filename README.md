@@ -1,62 +1,48 @@
 # Dellivery AI Recovery
 
-Multilingual NDR recovery pilot for D2C shipments. FastAPI service with a deterministic conversation state machine, configurable TMS adapter, idempotent write ledger, customer web chat and operations console.
+Multilingual NDR recovery platform for D2C shipments. The pilot currently contains a FastAPI backend, deterministic safety/action policy, configurable TMS adapter, SQLite pilot persistence, Telegram adapter, evaluation suite and operational documentation.
 
-## Project documentation
+## Architecture direction
 
-Start with **[docs/PROJECT_MASTER_DOCUMENT.md](docs/PROJECT_MASTER_DOCUMENT.md)** for the complete project record: problem statement, requirements, architecture, scope, safety, evaluation results, milestone status, deployment, demo walkthrough, risks, and definition of done.
+Read docs/PRODUCTION_ARCHITECTURE_REFACTOR.md for the target architecture and docs/REFACTOR_MILESTONE_TRACKER.md for implementation status.
 
-Use **[docs/FINAL_COMPLETION_CHECKLIST.md](docs/FINAL_COMPLETION_CHECKLIST.md)** as the live execution checklist. Supporting technical notes: [discovery](docs/discovery.md), [architecture](docs/architecture.md), [safety](docs/safety.md), [evaluation](docs/evaluation.md), [TMS sandbox checklist](docs/TMS_SANDBOX_CHECKLIST.md), [deployment](docs/DEPLOYMENT.md), and [demo walkthrough](docs/walkthrough.md).
+- **Frontend:** dedicated React application under frontend/. Browser code is presentation only; it must not access the database or TMS.
+- **Backend:** FastAPI application under backend/app/app/, with explicit modules for API, agents, intelligence, database, integrations, messaging, validation and ingestion.
+- **Agent:** LangGraph owns conversational orchestration and state transitions. LangChain performs structured intent classification and extraction. Deterministic policy gates authorize actions.
+- **Database:** PostgreSQL + SQLAlchemy + Alembic is the production target. SQLite remains the legacy pilot store until data migration and repository cutover are complete.
+- **Memory:** LangGraph checkpoints for short-term thread state, relational message history for conversation records, and minimal tenant-scoped customer memory with retention.
+- **Messages:** customer-facing messages are selected from approved templates; an LLM must never invent shipment promises.
+- **TMS:** remains the source of truth for shipment status and serviceability. All writes must be idempotent, confirmed and reconciled.
 
-## Quick start
+## Local pilot quick start
 
-```bash
+~~~bash
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
+source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload
-```
+PYTHONPATH=backend/app uvicorn app.main:app --reload
+~~~
 
-Open `http://localhost:8000` for the ops console, `/chat` for customer chat and `/docs` for API docs. Copy `.env.example` to `.env` (read at startup) and configure a sandbox tenant key before live TMS testing. Without live credentials, only `DLV-DEMO-001` is available and writes are simulated.
+Open http://localhost:8000, /chat, and /docs. Copy .env.example to .env. The legacy pilot still uses its SQLite store; do not point it at production traffic.
 
-## Operations console
+## Frontend foundation
 
-`GET /` is the operator's screen: live rescue metrics (NDRs, contacted, resolved, rescued %, human review, opt-outs), a searchable conversation list with status/language filters, and a case view with the full transcript, TMS timeline, a takeover toggle and a reply composer. Customer text is HTML-escaped before rendering. Auto-refreshes every 8 seconds.
+~~~bash
+cd frontend
+npm install
+npm run dev
+~~~
 
-## Deployment
+The frontend shell is a boundary foundation, not yet a replacement for the legacy HTML screens served by FastAPI. API integration must wait for authenticated customer/operator API contracts.
 
-See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**: Render blueprint (`render.yaml`, disk-backed SQLite, health check), Docker, environment variables and smoke tests. The app is a single stateful process — do not scale it horizontally without PostgreSQL and a durable queue.
+## Database foundation
 
-## Required evaluation hooks
+Start local infrastructure with docker compose up -d postgres redis. PostgreSQL models, pooled SQLAlchemy sessions and Alembic migrations are in backend/app. The live FastAPI pilot has not yet been cut over from SQLite; run no production migration until tenant isolation, outbox, restore tests and data migration are completed.
 
-- `POST /api/eval/conversations` body `{"awb":"...","tms_api_key":"..."}`
-- `POST /api/eval/conversations/{conversation_id}/messages` body `{"text":"..."}`
+## Evaluation and release status
 
-Both return `messages: [{"text":"..."}]`.
+See docs/FINAL_COMPLETION_CHECKLIST.md and docs/PROJECT_MASTER_DOCUMENT.md. Existing pilot acceptance results apply only to the supplied dataset and TMS sandbox. They do not establish production readiness.
 
-## Telegram channel (optional)
+## Security boundary
 
-Set `TELEGRAM_BOT_TOKEN` (from @BotFather) to enable it; leave it empty to disable. The bot long-polls Telegram and maps each chat to a shipment conversation, then reuses the same agent, TMS write-back, safety rules and human takeover as the web chat:
-
-- `/start <AWB>` or just sending a tracking ID opens the shipment's conversation.
-- `/stop` and `STOP` opt the customer out; later messages are ignored.
-- While an operator has taken over, the agent stays silent and the customer's messages appear in the ops console; operator replies are pushed to Telegram.
-
-`GET /health` reports `telegram: true|false`. The token is read from the environment only — never commit it.
-
-## Reliability
-
-The TMS adapter uses a conservative 28 RPM limit, bounded retries/backoff, `Retry-After` (honoured to 60s; the sandbox sends up to ~50s), pagination following `next_page`, stable `Idempotency-Key` values and read-after-ambiguous-write reconciliation that verifies state by value rather than substring. Endpoint paths and payload schemas were verified against the live sandbox on 2026-12-26 ([docs/TMS_SANDBOX_CHECKLIST.md](docs/TMS_SANDBOX_CHECKLIST.md)).
-
-## Evaluation snapshot
-
-The recorded local results are 18 passing tests, 300/300 first-turn classifications, and 300/300 local multi-turn simulations on the supplied dataset, plus 20/20 live sandbox acceptance checks ([evals/SANDBOX_ACCEPTANCE.md](evals/SANDBOX_ACCEPTANCE.md)). These do not prove generalization beyond the supplied sample. See [evals/REPORT.md](evals/REPORT.md).
-
-## Pilot limitations
-
-- The full 300-conversation replay through the live evaluation hooks is still open; the 20/20 acceptance run covers hand-built scenarios, not the whole set.
-- Customer channels are web chat and (optionally) Telegram; WhatsApp Business integration is deferred pending provider approval.
-- SQLite and the in-process reminder worker are single-instance pilot choices; production should use PostgreSQL and a durable worker/outbox.
-- No external LLM is called; this keeps action decisions deterministic but limits unseen-phrase coverage.
-- Cost per rescue remains unmeasured until channel/provider costs are connected.
-- Render deployment scaffolding and docs are prepared; staging deployment has not been completed yet.
+Never commit API keys, OTPs, raw customer PII, production exports or unredacted transcripts. Phone syntax is not phone ownership verification; PIN format is not postal validation or carrier serviceability. STOP/opt-out and deterministic business rules must run before model calls.
