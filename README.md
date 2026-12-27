@@ -62,18 +62,11 @@ cp .env.example .env
 python -m uvicorn app.main:app --app-dir backend/app --reload
 ```
 
-## Open-weight LLM
+## Hosted LLM API
 
 Intent classification is **LLM-first**: every ordinary customer turn is sent to the configured model. Only STOP/abuse safety overrides bypass the model. Deterministic rules are used only if the LLM is unavailable or fails. The model receives masked recent conversation context plus up to three similar labelled historical cases retrieved by language, NDR reason and lexical similarity. Set `NDR_CASES_PATH` to the original ZIP containing `sample_conversations.jsonl` (or a JSONL file); if absent, classification still works but no historical examples are supplied. Do not evaluate on the same cases used as retrieval examples; use leave-one-out or a held-out split.
 
-The default configuration uses **Mistral via Ollama**. Install Ollama and run:
-
-```bash
-ollama pull mistral
-ollama serve
-```
-
-Keep `NDR_LLM_PROVIDER=ollama`, `NDR_LLM_BASE_URL=http://localhost:11434/v1`, and `NDR_LLM_MODEL=mistral` in `.env`. A hosted Mistral API or another OpenAI-compatible open-weight model endpoint can be selected through environment variables; see [.env.example](.env.example) and [LLM/memory/PII documentation](docs/LLM_MEMORY_PII.md). If the model is unavailable, the agent falls back to deterministic classification and safe clarification/handoff.
+The default configuration uses the **hosted Mistral API**; no local model download, Ollama process, or dedicated GPU/RAM is required. Set `NDR_LLM_PROVIDER=mistral`, `NDR_LLM_BASE_URL=https://api.mistral.ai/v1`, `MISTRAL_API_KEY` to your secret API key, and `NDR_LLM_MODEL=mistral-small-latest` in `.env`. Create a key in the Mistral platform, then put it only in your local `.env` and the Render backend environment variables. Never commit the key or expose it to the frontend. The optional Ollama configuration remains available for local model hosting, and any compatible hosted endpoint can be configured through environment variables; see [.env.example](.env.example) and [LLM/memory/PII documentation](docs/LLM_MEMORY_PII.md). If the API key is missing or the model is unavailable, the agent falls back to deterministic classification and safe clarification/handoff.
 
 ## Agent memory and PII
 
