@@ -63,7 +63,7 @@ The production refactor foundations (LangGraph, LangChain, PostgreSQL models/mig
 - `docs/PRODUCTION_ARCHITECTURE_REFACTOR.md`
 - `docs/REFACTOR_MILESTONE_TRACKER.md`
 
-These modules are not all wired into the existing pilot request lifecycle yet. SQLite remains the active pilot persistence layer until a tested migration and repository cutover are completed.
+The live FastAPI message lifecycle now calls `backend/app/app/workflow.py`: LangGraph maintains conversation-scoped checkpoints in a separate SQLite database (`NDR_CHECKPOINT_DB`, default derived from `DATABASE_PATH`). LangChain uses structured `ChatOpenAI` intent output when `OPENAI_API_KEY` is configured (`NDR_LLM_MODEL`, default `gpt-4o-mini`; confidence threshold `NDR_INTENT_MIN_CONFIDENCE`, default `0.70`). Without credentials or when the model call fails, the workflow abstains to `unknown`; deterministic policy matches, including STOP/opt-out, take precedence. The LLM classifies only: existing backend confirmation, validation, idempotency and TMS write gates remain authoritative. PostgreSQL operational models/migrations and ingestion foundations are still not cut over; SQLite remains the active operational store.
 
 ## Deployment
 
