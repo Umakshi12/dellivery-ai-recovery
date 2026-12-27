@@ -4,6 +4,7 @@ Each test drives the real HTTP API (demo TMS) the same way the customer chat
 and the evaluation hooks do, so a fix cannot silently regress behind a unit
 mock.
 """
+import base64
 import os
 from datetime import date
 
@@ -35,7 +36,10 @@ def client(monkeypatch):
         return ndr, m.tms
 
     monkeypatch.setattr(m, "ndr_for", fake_ndr)
-    return TestClient(app, auth=(os.getenv('OPS_USERNAME'), os.getenv('OPS_PASSWORD')))
+    client = TestClient(app)
+    credentials = (os.getenv("OPS_USERNAME") + ":" + os.getenv("OPS_PASSWORD")).encode()
+    client.headers.update({"Authorization": "Basic " + base64.b64encode(credentials).decode()})
+    return client
 
 
 @pytest.fixture
