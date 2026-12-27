@@ -1,27 +1,39 @@
 services:
   - type: web
-    name: dellivery-ai-recovery
+    name: dellivery-ai-recovery-api
     runtime: python
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    startCommand: PYTHONPATH=backend/app uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.2
-      # SQLite lives on the attached disk; without it every redeploy resets pilot state.
-      # Disks need a paid plan — see docs/DEPLOYMENT.md if you deploy on free.
+      # Pilot persistence only. Replace with managed PostgreSQL before multi-instance production.
       - key: DATABASE_PATH
         value: /var/data/dellivery.db
-      # Verified live sandbox contract (docs/TMS_SANDBOX_CHECKLIST.md).
       - key: TMS_BASE_URL
         value: https://d2fx6o52qv8n2b.cloudfront.net
-      # Eval hooks expose conversation data: keep off until the instance is private.
       - key: ENABLE_EVAL_ENDPOINTS
         value: "false"
       - key: NDR_REMINDER_POLL_SECONDS
         value: "30"
-      # Secrets — set in the Render dashboard, never in this file.
+      - key: FRONTEND_ORIGINS
+        sync: false
       - key: TMS_API_KEY
         sync: false
       - key: TELEGRAM_BOT_TOKEN
         sync: false
+
+  - type: web
+    name: dellivery-ai-recovery-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

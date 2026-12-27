@@ -116,11 +116,12 @@ def test_opt_out_is_terminal_across_messages(client):
     assert status(client, cid) == "opted_out"
 
 
-def test_ops_console_and_health_render(client):
+def test_api_root_and_health(client):
     assert client.get("/health").status_code == 200
     page = client.get("/")
     assert page.status_code == 200
-    assert "Operations console" in page.text
+    assert page.json()["service"] == "Dellivery AI Recovery API"
+    assert page.json()["docs"] == "/docs"
     assert client.get("/api/ops/metrics").status_code == 200
 
 

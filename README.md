@@ -1,62 +1,84 @@
 # Dellivery AI Recovery
 
-Multilingual NDR recovery pilot for D2C shipments. FastAPI service with a deterministic conversation state machine, configurable TMS adapter, idempotent write ledger, customer web chat and operations console.
+NDR recovery platform for D2C shipments. The repository now has a strict application boundary: **React frontend** and **FastAPI backend** are independently built and deployed.
 
-## Project documentation
+## Repository layout
 
-Start with **[docs/PROJECT_MASTER_DOCUMENT.md](docs/PROJECT_MASTER_DOCUMENT.md)** for the complete project record: problem statement, requirements, architecture, scope, safety, evaluation results, milestone status, deployment, demo walkthrough, risks, and definition of done.
+~~~text
+frontend/                 React + TypeScript + Vite application
+backend/app/app/          FastAPI API, agent policy, TMS and persistence
+backend/app/evals/         Evaluation and sandbox acceptance suites
+docs/                     Architecture, deployment and release documentation
+tests/                    Backend regression and policy tests
+~~~
 
-Use **[docs/FINAL_COMPLETION_CHECKLIST.md](docs/FINAL_COMPLETION_CHECKLIST.md)** as the live execution checklist. Supporting technical notes: [discovery](docs/discovery.md), [architecture](docs/architecture.md), [safety](docs/safety.md), [evaluation](docs/evaluation.md), [TMS sandbox checklist](docs/TMS_SANDBOX_CHECKLIST.md), [deployment](docs/DEPLOYMENT.md), and [demo walkthrough](docs/walkthrough.md).
+## Frontend
 
-## Quick start
+The standalone React application contains:
+- Operations overview with live pilot metrics, queue filters, AWB/brand search and conversation details.
+- Conversation transcript and event timeline.
+- Human takeover / automation resume and operator reply.
+- Customer-facing shipment chat using AWB.
+- Read-only brand configuration view.
 
-```bash
+Run locally:
+
+~~~bash
+cd frontend
+npm install
+cp .env.example .env
+npm run dev
+~~~
+
+Set `VITE_API_BASE_URL=http://localhost:8000` in `.env`.
+
+## Backend
+
+FastAPI exposes JSON APIs only. It no longer renders the customer chat or operations dashboard HTML.
+
+~~~bash
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
+source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload
-```
+PYTHONPATH=backend/app uvicorn app.main:app --reload
+~~~
 
-Open `http://localhost:8000` for the ops console, `/chat` for customer chat and `/docs` for API docs. Copy `.env.example` to `.env` (read at startup) and configure a sandbox tenant key before live TMS testing. Without live credentials, only `DLV-DEMO-001` is available and writes are simulated.
+API docs: http://localhost:8000/docs  
+Health: http://localhost:8000/health
 
-## Operations console
+The existing pilot API routes and deterministic NDR/TMS action policy are preserved. The new React UI consumes the current contracts:
+- `/api/ops/metrics`
+- `/api/ops/conversations`
+- `/api/ops/conversations/{id}`
+- `/api/ops/conversations/{id}/takeover`
+- `/api/ops/conversations/{id}/messages`
+- `/api/chat/start`
+- `/api/chat/{id}/messages`
+- `/api/ops/brands`
+- `/api/ops/poll-ndr`
 
-`GET /` is the operator's screen: live rescue metrics (NDRs, contacted, resolved, rescued %, human review, opt-outs), a searchable conversation list with status/language filters, and a case view with the full transcript, TMS timeline, a takeover toggle and a reply composer. Customer text is HTML-escaped before rendering. Auto-refreshes every 8 seconds.
+## Local infrastructure and target architecture
+
+The production refactor foundations (LangGraph, LangChain, PostgreSQL models/migrations, ingestion and checkpointing) are tracked in:
+- `docs/PRODUCTION_ARCHITECTURE_REFACTOR.md`
+- `docs/REFACTOR_MILESTONE_TRACKER.md`
+
+The live FastAPI message lifecycle now calls `backend/app/app/workflow.py`: LangGraph maintains conversation-scoped checkpoints in a separate SQLite database (`NDR_CHECKPOINT_DB`, default derived from `DATABASE_PATH`). LangChain uses structured `ChatOpenAI` intent output when `OPENAI_API_KEY` is configured (`NDR_LLM_MODEL`, default `gpt-4o-mini`; confidence threshold `NDR_INTENT_MIN_CONFIDENCE`, default `0.70`). Without credentials or when the model call fails, the workflow abstains to `unknown`; deterministic policy matches, including STOP/opt-out, take precedence. The LLM classifies only: existing backend confirmation, validation, idempotency and TMS write gates remain authoritative. PostgreSQL operational models/migrations and ingestion foundations are still not cut over; SQLite remains the active operational store.
 
 ## Deployment
 
-See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**: Render blueprint (`render.yaml`, disk-backed SQLite, health check), Docker, environment variables and smoke tests. The app is a single stateful process — do not scale it horizontally without PostgreSQL and a durable queue.
+The Render Blueprint defines two separate services:
+1. `dellivery-ai-recovery-api` (Python web service)
+2. `dellivery-ai-recovery-frontend` (static React site)
 
-## Required evaluation hooks
+Configure `VITE_API_BASE_URL` on the frontend to the API service URL. Configure `FRONTEND_ORIGINS` on the API to the exact frontend origin. See `docs/DEPLOYMENT.md`.
 
-- `POST /api/eval/conversations` body `{"awb":"...","tms_api_key":"..."}`
-- `POST /api/eval/conversations/{conversation_id}/messages` body `{"text":"..."}`
+## Frontend validation
 
-Both return `messages: [{"text":"..."}]`.
+The frontend CI workflow passed TypeScript type-checking and the production Vite build. The backend regression suite passed all 30 tests after updating the root-route contract for the API-only backend.
 
-## Telegram channel (optional)
+## Production safety status
 
-Set `TELEGRAM_BOT_TOKEN` (from @BotFather) to enable it; leave it empty to disable. The bot long-polls Telegram and maps each chat to a shipment conversation, then reuses the same agent, TMS write-back, safety rules and human takeover as the web chat:
+**Not production-ready for public operator access yet.** Current pilot operations endpoints do not enforce operator authentication or tenant-level authorization. CORS is not authentication. Implement and test authentication, authorization, tenant isolation, PostgreSQL cutover, durable workers, OTP ownership verification, retention and backup/restore before public exposure.
 
-- `/start <AWB>` or just sending a tracking ID opens the shipment's conversation.
-- `/stop` and `STOP` opt the customer out; later messages are ignored.
-- While an operator has taken over, the agent stays silent and the customer's messages appear in the ops console; operator replies are pushed to Telegram.
-
-`GET /health` reports `telegram: true|false`. The token is read from the environment only — never commit it.
-
-## Reliability
-
-The TMS adapter uses a conservative 28 RPM limit, bounded retries/backoff, `Retry-After` (honoured to 60s; the sandbox sends up to ~50s), pagination following `next_page`, stable `Idempotency-Key` values and read-after-ambiguous-write reconciliation that verifies state by value rather than substring. Endpoint paths and payload schemas were verified against the live sandbox on 2026-12-26 ([docs/TMS_SANDBOX_CHECKLIST.md](docs/TMS_SANDBOX_CHECKLIST.md)).
-
-## Evaluation snapshot
-
-The recorded local results are 18 passing tests, 300/300 first-turn classifications, and 300/300 local multi-turn simulations on the supplied dataset, plus 20/20 live sandbox acceptance checks ([evals/SANDBOX_ACCEPTANCE.md](evals/SANDBOX_ACCEPTANCE.md)). These do not prove generalization beyond the supplied sample. See [evals/REPORT.md](evals/REPORT.md).
-
-## Pilot limitations
-
-- The full 300-conversation replay through the live evaluation hooks is still open; the 20/20 acceptance run covers hand-built scenarios, not the whole set.
-- Customer channels are web chat and (optionally) Telegram; WhatsApp Business integration is deferred pending provider approval.
-- SQLite and the in-process reminder worker are single-instance pilot choices; production should use PostgreSQL and a durable worker/outbox.
-- No external LLM is called; this keeps action decisions deterministic but limits unseen-phrase coverage.
-- Cost per rescue remains unmeasured until channel/provider costs are connected.
-- Render deployment scaffolding and docs are prepared; staging deployment has not been completed yet.
+Do not commit API keys, OTPs, raw customer PII or unredacted transcripts. Customer-facing shipment commitments must continue to use approved backend messages and deterministic action gates.

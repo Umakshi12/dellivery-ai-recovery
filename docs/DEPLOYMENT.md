@@ -1,60 +1,63 @@
 # Deployment
 
-The app is a single stateful FastAPI process (SQLite + an asyncio reminder worker +
-an optional Telegram polling loop), so it needs a container/service platform with a
-persistent disk — Render, Fly.io or a VM. **Vercel is not suitable**: its filesystem
-is ephemeral per invocation and it does not run long-lived background loops.
+The repository now deploys as two separate Render services from one Blueprint:
 
-## Render (recommended, blueprint in `render.yaml`)
+1. **API** — FastAPI/Python web service.
+2. **Frontend** — static React + TypeScript + Vite site.
 
-1. Push `main` to GitHub (repo must be public for the blueprint, or use a private
-   Render mirror).
-2. Render → **New → Blueprint** → select the repository. `render.yaml` creates:
-   - a Python web service, `uvicorn app.main:app` on `$PORT`,
-   - health check at `/health`,
-   - a 1 GB disk mounted at `/var/data` with `DATABASE_PATH=/var/data/dellivery.db`.
-3. Set the secrets in the service's **Environment** tab:
-   | Variable | Purpose |
-   |---|---|
-   | `TMS_API_KEY` | sandbox tenant key (`POST /v1/sandbox/tenants`); without it the app runs in demo mode with `DLV-DEMO-001` only |
-   | `TELEGRAM_BOT_TOKEN` | from @BotFather; leave empty to keep the Telegram channel off |
-   | `ENABLE_EVAL_ENDPOINTS` | `"true"` only on a private instance — the eval hooks expose conversation content |
-   | `BUSINESS_DATE` | optional `YYYY-MM-DD` override for the business day; unset means today |
-4. Deploy. Smoke-test in order:
-   ```
-   GET /health                 -> {"status":"ok","tms_configured":true,"telegram":false}
-   GET /                       -> operations console renders, metrics load
-   GET /chat                   -> customer chat renders
-   POST /api/chat/start {"awb":"DLV-DEMO-001"}  (demo mode) or a sandbox AWB
-   GET /docs                   -> interactive API docs
-   ```
-5. Optional Telegram: set the token, redeploy, confirm `/health` shows
-   `"telegram": true`, then message the bot `/start <AWB>`.
+This keeps browser presentation separate from backend business rules, persistence and TMS credentials.
 
-### Plan caveats
+## Render Blueprint
 
-- **Disks require a paid plan.** On free, remove the `disk:` block and accept that
-  SQLite resets on each deploy, or point `DATABASE_PATH` at a mounted volume you manage.
-- The service is single-instance by design: the reminder worker, the Telegram poller
-  and SQLite locking assume one process. Do not scale it horizontally without moving
-  to PostgreSQL and a real queue (see the master document's hardening section).
+1. Push the refactor branch and open Render → New → Blueprint → select the repository.
+2. Review the two services created from render.yaml:
+   - dellivery-ai-recovery-api
+   - dellivery-ai-recovery-frontend
+3. Configure API environment variables:
+   - TMS_API_KEY: sandbox tenant key.
+   - FRONTEND_ORIGINS: exact frontend URL, e.g. https://dellivery-ai-recovery-frontend.onrender.com (no trailing slash).
+   - TELEGRAM_BOT_TOKEN: optional; leave unset to keep Telegram disabled.
+   - ENABLE_EVAL_ENDPOINTS=false for the deployed instance.
+4. Configure frontend build environment:
+   - VITE_API_BASE_URL: exact API URL, e.g. https://dellivery-ai-recovery-api.onrender.com (no trailing slash).
+5. Deploy both services. The frontend build compiles the React app and publishes frontend/dist; the API starts Uvicorn from backend/app.
 
-## Docker (local or any VM)
+## Smoke tests
 
-```
-docker build -t dellivery .
-docker run -p 8000:8000 -e TMS_API_KEY=... -v dellivery-data:/data dellivery
-```
+API:
+- GET /health returns service health.
+- GET / returns JSON service metadata (not an HTML dashboard).
+- GET /docs opens FastAPI documentation.
 
-The image sets `DATABASE_PATH=/data/dellivery.db`; override anything else with `-e`.
+Frontend:
+- Open the frontend URL. Operations should load metrics and conversations from the API.
+- Open Customer chat and start the sandbox conversation using DLV-DEMO-001 if demo mode is enabled.
+- Select a conversation, inspect transcript/timeline, enable human takeover and test operator reply only in the approved sandbox.
 
 ## Local development
 
-```
-python -m venv .venv && .venv\Scripts\pip install -r requirements.txt
-copy .env.example .env      # now actually read at startup (python-dotenv)
-.venv\Scripts\uvicorn app.main:app --reload
-```
+Run the API from repository root:
 
-`.env` is gitignored; environment variables already set (e.g. by Render) are never
-overridden by it.
+~~~bash
+python -m venv .venv
+pip install -r requirements.txt
+PYTHONPATH=backend/app uvicorn app.main:app --reload
+~~~
+
+In another terminal:
+
+~~~bash
+cd frontend
+npm install
+cp .env.example .env
+npm run dev
+~~~
+
+Set VITE_API_BASE_URL=http://localhost:8000 in frontend/.env. The API defaults FRONTEND_ORIGINS to http://localhost:5173 for local development.
+
+## Important production caveats
+
+- The pilot API still uses SQLite and an in-process reminder worker. It is single-instance only; do not scale horizontally.
+- The operations API currently lacks operator authentication and tenant authorization. CORS does not protect API endpoints from direct requests. Do not expose the operator console publicly until auth/RBAC and tenant isolation are implemented.
+- PostgreSQL migration, durable background jobs/outbox, backup/restore, monitoring and end-to-end production verification remain release gates.
+- Do not enable real customer messaging or production TMS writes without explicit approval and sandbox acceptance.
