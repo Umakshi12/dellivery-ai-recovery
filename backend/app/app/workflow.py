@@ -89,6 +89,7 @@ _llm = None
 _llm_loaded = False
 _graph = None
 _connection = None
+_owner_loop = None
 
 
 def _get_llm():
@@ -105,7 +106,7 @@ def _get_llm():
 async def _classify_node(state: ConversationState) -> ConversationState:
     safe_text = state.get("text", "")
     # The raw message is never inserted into LangGraph state/checkpoints.
-    deterministic = state.get("deterministic_intent", "unknown")
+    deterministic = state.get("deterministic_intent") or deterministic_classify(safe_text)
     if deterministic != "unknown":
         intent, confidence, rationale = deterministic, 1.0, "deterministic_policy_match"
     else:
@@ -148,20 +149,28 @@ def _build_graph(checkpointer):
 
 async def startup():
     """Open persistent async SQLite checkpoints once per app process."""
-    global _connection, _graph
-    if _graph is not None:
+    global _connection, _graph, _owner_loop
+    loop = __import__("asyncio").get_running_loop()
+    if _graph is not None and _owner_loop is loop:
         return
+    # A new event loop (for example a separate test asyncio.run call) needs
+    # its own aiosqlite connection/checkpointer instance.
+    if _owner_loop is not loop:
+        _connection = None
+        _graph = None
     path = _checkpoint_path()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     _connection = await aiosqlite.connect(path)
     _checkpointer = AsyncSqliteSaver(_connection)
     await _checkpointer.setup()
     _graph = _build_graph(_checkpointer)
+    _owner_loop = loop
 
 
 async def shutdown():
-    global _connection, _graph, _llm, _llm_loaded
+    global _connection, _graph, _llm, _llm_loaded, _owner_loop
     _graph = None
+    _owner_loop = None
     _llm = None
     _llm_loaded = False
     if _connection is not None:
