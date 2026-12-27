@@ -185,7 +185,7 @@ async def shutdown():
         await _connection.close()
         _connection = None
 
-async def classify_message(conversation_id: str, text: str, language: str = "unknown", reason_code: str = "unknown") -> dict:
+async def classify_message(conversation_id: str, text: str, language: str = "unknown", reason_code: str = "unknown", case_id: str | None = None) -> dict:
     """Classify a turn using durable conversation-scoped LangGraph memory."""
     if _graph is None:
         await startup()
@@ -194,7 +194,7 @@ async def classify_message(conversation_id: str, text: str, language: str = "unk
     if transcript and transcript[-1]["role"] == "customer":
         transcript = transcript[:-1]
     history = [{"role": item["role"], "content": mask_pii(item["text"])} for item in transcript[-20:]]
-    examples = retrieve_case_examples(text, language=language, reason_code=reason_code, exclude_case_id=conversation_id)
+    examples = retrieve_case_examples(text, language=language, reason_code=reason_code, exclude_case_id=case_id or conversation_id)
     result = await _graph.ainvoke(
         {"conversation_id": conversation_id, "text": mask_pii(text),
          "deterministic_intent": deterministic_classify(text), "history": history,
