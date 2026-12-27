@@ -14,3 +14,6 @@ client_brief.md
 kickoff_transcript.md
 ndr_events.jsonl
 sample_conversations.jsonl
+# Project brief dropped in the repo root; not authored here, may carry
+# client details, and must never reach the public repository.
+dellivery-ndr-agent-project-brief.json
