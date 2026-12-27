@@ -24,6 +24,8 @@ services:
         value: open-mistral-nemo
       - key: NDR_INTENT_MIN_CONFIDENCE
         value: "0.70"
+      - key: CORS_ORIGINS
+        value: http://localhost:5173,https://dellivery-ai-recovery-frontend.onrender.com
       # Verified live sandbox contract (docs/TMS_SANDBOX_CHECKLIST.md).
       - key: TMS_BASE_URL
         value: https://d2fx6o52qv8n2b.cloudfront.net
@@ -40,4 +42,13 @@ services:
       - key: MISTRAL_API_KEY
         sync: false
       - key: OPTOUT_HASH_SECRET
+        sync: false
+
+  - type: web
+    name: dellivery-ai-recovery-frontend
+    runtime: static
+    buildCommand: cd frontend && npm install && npm run build
+    staticPublishPath: frontend/dist
+    envVars:
+      - key: VITE_API_BASE_URL
         sync: false
