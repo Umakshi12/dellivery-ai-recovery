@@ -35,9 +35,9 @@ def mask_pii(value: str | None) -> str:
     masked = str(value)
     for pattern, replacement in _PATTERNS:
         masked = pattern.sub(replacement, masked)
-    if _ADDRESS_CUE.search(masked):
-        # Keep intent-bearing words but do not send street/house details to an LLM.
-        masked = "[ADDRESS_DETAILS_REDACTED] " + masked[:0]
+    if _ADDRESS_CUE.search(masked) and (re.search(r"\\d", str(value)) or re.search(r"(?i)\\bnear\\b|\\blandmark\\b|पास|नज़दीक|அருகில்", str(value))):
+        # Redact address-bearing content, not ordinary agent phrases such as "address updated".
+        masked = "[ADDRESS_DETAILS_REDACTED]"
     return masked[:2000]
 
 
