@@ -47,7 +47,7 @@ Start the backend using the active environment's Python (not a global `uvicorn.e
 python -m uvicorn app.main:app --app-dir backend/app --reload
 ```
 
-Open API docs at `http://localhost:8000/docs`.
+Open API docs at `http://localhost:8000/docs`. Check actual model connectivity at `http://localhost:8000/api/llm/status`; this endpoint sends a small test prompt to the configured provider.
 
 If Python 3.12 is not installed, install Python 3.12 first, then confirm it is visible with `py -0p`. See [Windows local setup](docs/WINDOWS_LOCAL_SETUP.md) for disk-space and interpreter troubleshooting.
 
@@ -63,6 +63,8 @@ python -m uvicorn app.main:app --app-dir backend/app --reload
 ```
 
 ## Open-weight LLM
+
+Intent classification is **LLM-first**: every ordinary customer turn is sent to the configured model. Only STOP/abuse safety overrides bypass the model. Deterministic rules are used only if the LLM is unavailable or fails. The model receives masked recent conversation context plus up to three similar labelled historical cases retrieved by language, NDR reason and lexical similarity. Set `NDR_CASES_PATH` to the original ZIP containing `sample_conversations.jsonl` (or a JSONL file); if absent, classification still works but no historical examples are supplied. Do not evaluate on the same cases used as retrieval examples; use leave-one-out or a held-out split.
 
 The default configuration uses **Mistral via Ollama**. Install Ollama and run:
 
