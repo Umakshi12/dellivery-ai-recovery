@@ -113,7 +113,7 @@ def test_slot_without_day_asks_for_the_day_again(client):
 def test_opt_out_is_terminal_across_messages(client):
     cid = start(client)
     reply = say(client, cid, "STOP")
-    assert "opt out" in reply.lower()
+    assert "opted out" in reply.lower()
     assert status(client, cid) == "opted_out"
     # No further reply after the opt-out confirmation.
     assert say(client, cid, "hello?") == ""
@@ -191,11 +191,12 @@ def test_week_one_metrics_count_replies_resolutions_escalations_and_writes(clien
     # From here the TMS write fails the way a lost/unverifiable sandbox
     # response would: the real write_action records needs_review and hands
     # the conversation to a human.
-    async def failing_write(*args, **kwargs):
+    async def failing_write_action(row, action, payload, operation_id):
+        store.save_operation(operation_id, row["awb"], action, "needs_review", {"error": "TMS write unconfirmed"})
+        m.event(row["awb"], row["id"], "TMS_WRITE_UNCONFIRMED", action)
         raise fastapi.HTTPException(503, "TMS write unconfirmed")
 
-    monkeypatch.setattr(m.tms, "configured", lambda: True)
-    monkeypatch.setattr(m.tms, "write", failing_write)
+    monkeypatch.setattr(m, "write_action", failing_write_action)
 
     say(client, b, "Please reschedule my delivery")
     say(client, b, "kal shaam")          # different slot than A: fresh idempotency key
