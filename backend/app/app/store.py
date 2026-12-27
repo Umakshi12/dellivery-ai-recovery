@@ -31,10 +31,11 @@ def add_message(cid,role,text):
   if row: c.execute('INSERT INTO timeline(awb,conversation_id,event,detail,created_at) VALUES(?,?,?,?,?)',(row['awb'],cid,'CUSTOMER_MESSAGE' if role=='customer' else 'AGENT_MESSAGE','message content redacted',now))
 
 def create_conversation(awb,ndr,language='en'):
- import hashlib
+ import hashlib, hmac
  cid=str(uuid.uuid4()); now=datetime.now(timezone.utc).isoformat()
  phone=(ndr.get('customer') or {}).get('phone','')
- phone_hash=hashlib.sha256(str(phone).encode()).hexdigest() if phone else None
+ hash_secret=os.getenv('OPTOUT_HASH_SECRET') or os.getenv('TMS_API_KEY') or 'local-development-only-change-me'
+ phone_hash=hmac.new(hash_secret.encode(),str(phone).encode(),hashlib.sha256).hexdigest() if phone else None
  with lock,conn() as c:
   opted=bool(phone_hash and c.execute('SELECT 1 FROM optouts WHERE phone_hash=?',(phone_hash,)).fetchone())
   c.execute('INSERT INTO conversations(id,awb,ndr_id,brand,language,reason,status,state,context,phone_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(cid,awb,ndr.get('ndr_id'),ndr.get('brand'),language,'[REDACTED]' if ndr.get('reason_code') is None else ndr.get('reason_code'),'opted_out' if opted else 'active','OPTED_OUT' if opted else 'STARTED','{}',phone_hash,now,now))
