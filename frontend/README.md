@@ -1,8 +1,8 @@
 # Dellivery AI Recovery frontend
 
-This branch owns the React frontend independently from the FastAPI/LangGraph backend.
+React + TypeScript + Vite operations console and customer-chat demo. This is maintained on the separate `frontend/react-operations-console` branch.
 
-## Run locally
+## Local development
 
 ```bash
 cd frontend
@@ -11,16 +11,19 @@ cp .env.example .env
 npm run dev
 ```
 
-Set `VITE_API_BASE_URL` to the FastAPI origin. The backend must allow this origin in `CORS_ORIGINS` (comma-separated origins; default is `http://localhost:5173`).
+The Vite app runs at `http://localhost:5173`. Set `VITE_API_BASE_URL=http://localhost:8000` in `.env`; run the FastAPI backend separately.
 
-## Included
+## Build
 
-- Customer AWB entry and recovery chat using `/api/chat/*`.
-- Operations conversation list, metrics, case transcript, takeover and operator reply using `/api/ops/*`.
-- API calls isolated in `src/api.ts`; UI in `src/App.tsx`.
+```bash
+npm run build
+npm run preview
+```
 
-## Branch boundary
+The production bundle is written to `frontend/dist`.
 
-Frontend changes belong on `frontend/react-operations-console`. Backend API, LangChain, LangGraph, TMS and persistence changes belong on `backend/langgraph-agent`. Integrate through reviewed API contracts / pull requests, not by mixing commits across branches.
+## Render static site
 
-This is an initial functional scaffold, not a production UI sign-off. Add auth/session handling, pagination, loading/empty/error states, accessibility review and browser E2E coverage before production use.
+The repository Blueprint includes a separate static site named `dellivery-ai-recovery-frontend`. Set its `VITE_API_BASE_URL` environment variable to the deployed FastAPI service URL. The backend's `CORS_ORIGINS` must include the static site's exact `https://...onrender.com` origin (the Blueprint includes the expected origin and localhost for development).
+
+The frontend contains no TMS or LLM secrets. All TMS requests, LLM calls, policy checks and PII handling stay on the backend.
