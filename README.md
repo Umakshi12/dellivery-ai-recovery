@@ -9,6 +9,7 @@ Multilingual NDR recovery pilot for D2C shipments. FastAPI backend, LangChain + 
 - [Architecture](docs/architecture.md)
 - [Safety](docs/safety.md)
 - [TMS sandbox checklist](docs/TMS_SANDBOX_CHECKLIST.md)
+- [TMS sandbox bootstrap](docs/TMS_BOOTSTRAP.md)
 - [Deployment](docs/DEPLOYMENT.md)
 - [LLM, memory and PII controls](docs/LLM_MEMORY_PII.md)
 
