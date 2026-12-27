@@ -26,7 +26,10 @@ async def test_unknown_intent_abstains_without_provider_key(monkeypatch):
 async def test_langgraph_memory_is_scoped_to_conversation():
     store.init()
     cid = "workflow-memory-test-conversation"
+    store.add_message(cid, "customer", "Please reschedule my delivery")
     first = await workflow.classify_message(cid, "Please reschedule my delivery")
+    store.add_message(cid, "agent", "Which day and slot works?")
+    store.add_message(cid, "customer", "tomorrow morning")
     second = await workflow.classify_message(cid, "tomorrow morning")
     snapshot = await workflow._graph.aget_state(
         {"configurable": {"thread_id": cid}}
