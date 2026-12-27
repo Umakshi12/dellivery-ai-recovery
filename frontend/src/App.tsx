@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, type Conversation, type ConversationDetail, type MetricSummary } from "./api";
+
+type ChatMessage = { text: string; mine?: boolean };
+type View = "operations" | "customer";
+
+const statusLabel: Record<string, string> = {
+  active: "Active", resolved: "Resolved", human_review: "Needs review",
+  opted_out: "Opted out", closed: "Closed",
+};
+
+function Metric({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
+  return <article className="metric-card"><span>{label}</span><strong>{value ?? "—"}</strong>{hint && <small>{hint}</small>}</article>;
+}
+
+export default function App() {
+  const [view, setView] = useState<View>("operations");
+  const [rows, setRows] = useState<Conversation[]>([]);
+  const [metrics, setMetrics] = useState<MetricSummary | null>(null);
+  const [selected, setSelected] = useState<ConversationDetail | null>(null);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
+  const [language, setLanguage] = useState("all");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [reply, setReply] = useState("");
+  const [awb, setAwb] = useState("DLV-DEMO-001");
+  const [conversationId, setConversationId] = useState("");
+  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [chatBusy, setChatBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [list, summary] = await Promise.all([api.conversations(), api.metrics()]);
+      setRows(list);
+      setMetrics(summary);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message || "Could not reach the API");
+    }
+  }, []);
+
+  const openConversation = useCallback(async (id: string) => {
+    try {
+      const detail = await api.detail(id);
+      setSelected(detail);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (view !== "operations") return;
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 8000);
+    return () => window.clearInterval(timer);
+  }, [view, refresh]);
+
+  const filtered = useMemo(() => rows.filter((row) => {
+    const q = query.trim().toLowerCase();
+    const matchesQuery = !q || [row.awb, row.brand, row.reason, row.ndr_id]
+      .some((v) => String(v ?? "").toLowerCase().includes(q));
+    return matchesQuery && (status === "all" || row.status === status)
+      && (language === "all" || row.language === language);
+  }), [rows, query, status, language]);
+
+  async function toggleTakeover() {
+    if (!selected) return;
+    setLoading(true);
+    try {
+      await api.takeover(selected.conversation.id, !selected.conversation.human_takeover);
+      await openConversation(selected.conversation.id);
+      await refresh();
+    } catch (e) { setError((e as Error).message); }
+    finally { setLoading(false); }
+  }
+
+  async function sendOperatorReply() {
+    if (!selected || !reply.trim()) return;
+    setLoading(true);
+    try {
+      await api.operatorReply(selected.conversation.id, reply.trim());
+      setReply("");
+      await openConversation(selected.conversation.id);
+    } catch (e) { setError((e as Error).message); }
+    finally { setLoading(false); }
+  }
+
+  async function startChat() {
+    setChatBusy(true); setError("");
+    try {
+      const result = await api.start(awb.trim());
+      setConversationId(result.conversation_id);
+      setChat(result.messages ?? []);
+    } catch (e) { setError((e as Error).message); }
+    finally { setChatBusy(false); }
+  }
+
+  async function sendCustomerMessage() {
+    if (!conversationId || !reply.trim()) return;
+    const text = reply.trim();
+    setReply("");
+    setChat((old) => [...old, { text, mine: true }]);
+    setChatBusy(true);
+    try {
+      const result = await api.send(conversationId, text);
+      setChat((old) => [...old, ...(result.messages ?? [])]);
+    } catch (e) { setError((e as Error).message); }
+    finally { setChatBusy(false); }
+  }
+
+  return <div className="app-shell">
+    <header className="topbar">
+      <a className="brand" href="#"><span className="brand-mark">D</span><span>Dellivery <em>AI Recovery</em></span></a>
+      <div className="topbar-right">
+        <span className="live-indicator"><i /> Pilot workspace</span>
+        <nav>
+          <button className={view === "operations" ? "nav-button active" : "nav-button"} onClick={() => { setView("operations"); setReply(""); }}>Operations</button>
+          <button className={view === "customer" ? "nav-button active" : "nav-button"} onClick={() => { setView("customer"); setReply(""); }}>Customer demo</button>
+        </nav>
+      </div>
+    </header>
+
+    {error && <div className="alert" role="alert"><span>{error}</span><button onClick={() => setError("")}>Dismiss</button></div>}
+
+    {view === "operations" ? <>
+      <section className="page-heading">
+        <div><p className="eyebrow">CONTROL ROOM / NDR RECOVERY</p><h1>Operations overview</h1><p className="subheading">Monitor failed deliveries, conversations and recovery outcomes.</p></div>
+        <button className="button secondary" onClick={() => void refresh()} disabled={loading}>↻ Refresh data</button>
+      </section>
+
+      <section className="metrics-grid">
+        <Metric label="NDR conversations" value={metrics?.total ?? "—"} hint="All recorded cases" />
+        <Metric label="Contacted" value={metrics?.contacted ?? "—"} hint={metrics ? `${metrics.reply_rate_pct ?? 0}% reply rate` : "Awaiting data"} />
+        <Metric label="Resolved" value={metrics?.resolved ?? "—"} hint={metrics ? `${metrics.rescued_pct ?? 0}% rescued` : "Awaiting data"} />
+        <Metric label="Human review" value={metrics?.human_review ?? "—"} hint="Operator attention" />
+        <Metric label="Opted out" value={metrics?.opted_out ?? "—"} hint="Suppressed from outreach" />
+      </section>
+
+      <main className="workspace">
+        <section className="panel queue-panel">
+          <div className="panel-heading"><div><p className="eyebrow">INBOX</p><h2>Recovery queue <span className="count">{filtered.length}</span></h2></div><span className="refresh-note">Auto refresh · 8 sec</span></div>
+          <label className="search-box"><span>⌕</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search AWB, brand, NDR…" /></label>
+          <div className="filters">
+            <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="all">All statuses</option><option value="active">Active</option><option value="resolved">Resolved</option><option value="human_review">Needs review</option><option value="opted_out">Opted out</option><option value="closed">Closed</option>
+            </select>
+            <select aria-label="Filter by language" value={language} onChange={(e) => setLanguage(e.target.value)}>
+              <option value="all">All languages</option><option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option><option value="ta">Tamil</option>
+            </select>
+          </div>
+          <div className="queue-list">
+            {filtered.length === 0 ? <div className="empty-state"><span>◎</span><b>No conversations found</b><small>Try changing the filters or search query.</small></div> :
+              filtered.map((row) => <button key={row.id} className={selected?.conversation.id === row.id ? "queue-item selected" : "queue-item"} onClick={() => void openConversation(row.id)}>
+                <span className="queue-item-top"><b>{row.awb}</b><span className={`status-tag ${row.status}`}>{statusLabel[row.status] ?? row.status}</span></span>
+                <span className="queue-item-meta">{row.brand || "Unbranded"} <i>·</i> {row.language || "en"} <i>·</i> {row.reason || "NDR"}</span>
+                <span className="queue-item-bottom">{row.human_takeover ? "● Operator handling" : "Agent handling"}<time>{new Date(row.updated_at).toLocaleString()}</time></span>
+              </button>)}
+          </div>
+        </section>
+
+        <section className="panel detail-panel">
+          {!selected ? <div className="empty-state detail-empty"><span>↖</span><b>Select a shipment</b><small>Choose a case from the queue to inspect its conversation and timeline.</small></div> : <>
+            <div className="detail-heading">
+              <div><p className="eyebrow">SHIPMENT CASE</p><h2>{selected.conversation.awb}</h2><p className="detail-meta">{selected.conversation.brand || "Unbranded"} · {selected.conversation.reason || "NDR"} · {selected.conversation.language || "en"}</p></div>
+              <span className={`status-tag ${selected.conversation.status}`}>{statusLabel[selected.conversation.status] ?? selected.conversation.status}</span>
+            </div>
+            <div className="case-facts"><div><small>NDR ID</small><b>{selected.conversation.ndr_id || "—"}</b></div><div><small>Conversation state</small><b>{selected.conversation.state || "—"}</b></div><div><small>Updated</small><b>{new Date(selected.conversation.updated_at).toLocaleString()}</b></div></div>
+            <div className="transcript-heading"><b>Conversation</b><span>PII is redacted in stored history</span></div>
+            <div className="transcript">
+              {selected.messages.map((message) => <div key={message.id} className={message.role === "customer" ? "message inbound" : "message outbound"}><span>{message.role === "customer" ? "Customer" : "Assistant"}</span><p>{message.text}</p><time>{new Date(message.created_at).toLocaleTimeString()}</time></div>)}
+            </div>
+            <div className="timeline">
+              <div className="timeline-title"><b>Shipment timeline</b><span>{selected.timeline.length} events</span></div>
+              {selected.timeline.slice(0, 8).map((event) => <div className="timeline-event" key={event.id}><i /><div><b>{event.event.replace(/_/g, " ")}</b><small>{event.detail || "Event recorded"}</small></div><time>{new Date(event.created_at).toLocaleTimeString()}</time></div>)}
+            </div>
+            <div className="operator-controls">
+              <button className={selected.conversation.human_takeover ? "button secondary" : "button warning"} onClick={() => void toggleTakeover()} disabled={loading}>{selected.conversation.human_takeover ? "Resume automation" : "Take over conversation"}</button>
+              {selected.conversation.human_takeover && <div className="reply-composer"><input value={reply} onChange={(e) => setReply(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void sendOperatorReply()} placeholder="Write an operator response…" /><button className="button primary" onClick={() => void sendOperatorReply()} disabled={loading || !reply.trim()}>Send</button></div>}
+            </div>
+          </>}
+        </section>
+      </main>
+    </> : <section className="customer-demo panel">
+      <div className="demo-intro"><p className="eyebrow">CUSTOMER EXPERIENCE / SANDBOX</p><h1>Delivery recovery chat</h1><p className="subheading">Test the multilingual recovery conversation against a shipment in your configured TMS.</p></div>
+      {!conversationId ? <div className="demo-start"><label>Shipment AWB<input value={awb} onChange={(e) => setAwb(e.target.value)} placeholder="Enter AWB" /></label><button className="button primary" onClick={() => void startChat()} disabled={chatBusy || !awb.trim()}>Start conversation</button><small>Demo AWB works only when demo mode is enabled; live AWBs require TMS credentials on the backend.</small></div> : <>
+        <div className="chat-topline"><span>Shipment <b>{awb}</b></span><button className="text-button" onClick={() => { setConversationId(""); setChat([]); setReply(""); }}>Start new chat</button></div>
+        <div className="customer-transcript">{chat.map((message, i) => <div key={i} className={message.mine ? "message outbound" : "message inbound"}><span>{message.mine ? "You" : "Dellivery assistant"}</span><p>{message.text}</p></div>)}</div>
+        <div className="reply-composer"><input value={reply} onChange={(e) => setReply(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void sendCustomerMessage()} placeholder="Type in English, Hindi, Hinglish or Tamil…" /><button className="button primary" onClick={() => void sendCustomerMessage()} disabled={chatBusy || !reply.trim()}>Send</button></div>
+      </>}
+    </section>}
+    <footer><span>Dellivery AI Recovery</span><span>Human control · Verified TMS actions · PII minimisation</span></footer>
+  </div>;
+}
