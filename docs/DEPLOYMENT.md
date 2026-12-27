@@ -1,60 +1,75 @@
 # Deployment
 
-The app is a single stateful FastAPI process (SQLite + an asyncio reminder worker +
-an optional Telegram polling loop), so it needs a container/service platform with a
-persistent disk — Render, Fly.io or a VM. **Vercel is not suitable**: its filesystem
-is ephemeral per invocation and it does not run long-lived background loops.
+The pilot runs as one stateful FastAPI process with SQLite application storage, LangGraph SQLite checkpoints and an in-process reminder worker. Keep it single-instance. Render is the prepared target.
 
-## Render (recommended, blueprint in `render.yaml`)
+## Render Blueprint
 
-1. Push `main` to GitHub (repo must be public for the blueprint, or use a private
-   Render mirror).
-2. Render → **New → Blueprint** → select the repository. `render.yaml` creates:
-   - a Python web service, `uvicorn app.main:app` on `$PORT`,
-   - health check at `/health`,
-   - a 1 GB disk mounted at `/var/data` with `DATABASE_PATH=/var/data/dellivery.db`.
-3. Set the secrets in the service's **Environment** tab:
-   | Variable | Purpose |
+After the frontend PR is merged:
+
+1. Open Render → **New → Blueprint** and connect `Umakshi12/dellivery-ai-recovery`, branch `main`.
+2. Render reads `render.yaml` and provisions:
+   - `dellivery-ai-recovery`: FastAPI web service, health check `/health`, persistent 1 GB disk at `/var/data`.
+   - `dellivery-ai-recovery-frontend`: static React/Vite site built from `frontend/`.
+3. In the backend service's Environment tab, set:
+   | Variable | Value |
    |---|---|
-   | `TMS_API_KEY` | sandbox tenant key (`POST /v1/sandbox/tenants`); without it the app runs in demo mode with `DLV-DEMO-001` only |
-   | `TELEGRAM_BOT_TOKEN` | from @BotFather; leave empty to keep the Telegram channel off |
-   | `ENABLE_EVAL_ENDPOINTS` | `"true"` only on a private instance — the eval hooks expose conversation content |
-   | `BUSINESS_DATE` | optional `YYYY-MM-DD` override for the business day; unset means today |
-4. Deploy. Smoke-test in order:
-   ```
-   GET /health                 -> {"status":"ok","tms_configured":true,"telegram":false}
-   GET /                       -> operations console renders, metrics load
-   GET /chat                   -> customer chat renders
-   POST /api/chat/start {"awb":"DLV-DEMO-001"}  (demo mode) or a sandbox AWB
-   GET /docs                   -> interactive API docs
-   ```
-5. Optional Telegram: set the token, redeploy, confirm `/health` shows
-   `"telegram": true`, then message the bot `/start <AWB>`.
+   | `TMS_API_KEY` | Key created by `POST /v1/sandbox/tenants` |
+   | `MISTRAL_API_KEY` | Hosted Mistral API key |
+   | `OPTOUT_HASH_SECRET` | Long random secret; keep stable across deploys |
+   | `NDR_LLM_PROVIDER` | `mistral` |
+   | `NDR_LLM_MODEL` | `open-mistral-nemo` |
+   | `ENABLE_EVAL_ENDPOINTS` | `false` for a public deployment |
+   | `CORS_ORIGINS` | Exact frontend `https://...` Render URL |
+4. In the frontend static site's Environment tab, set `VITE_API_BASE_URL` to the backend URL, e.g. `https://dellivery-ai-recovery.onrender.com`.
+5. Deploy the Blueprint. Do not put TMS or Mistral keys in frontend variables or source control.
 
-### Plan caveats
+## Deployment smoke test
 
-- **Disks require a paid plan.** On free, remove the `disk:` block and accept that
-  SQLite resets on each deploy, or point `DATABASE_PATH` at a mounted volume you manage.
-- The service is single-instance by design: the reminder worker, the Telegram poller
-  and SQLite locking assume one process. Do not scale it horizontally without moving
-  to PostgreSQL and a real queue (see the master document's hardening section).
+Run only after both services are deployed and health is green:
 
-## Docker (local or any VM)
+1. `GET <backend>/health` must return `status=ok` and `tms_configured=true`.
+2. Open the frontend URL. Confirm the dashboard loads without CORS or network errors.
+3. Use a known sandbox AWB to start a customer chat.
+4. Test a multi-turn reattempt request and a confirmed action; verify the TMS shipment timeline reflects the write.
+5. Test an address correction with an unserviceable PIN and confirm no address write occurs.
+6. Test `STOP`; verify opt-out is persisted and later messages do not trigger automation.
+7. Test operator takeover and reply; ensure the agent remains silent while takeover is active.
+8. Inspect logs and database-backed transcript/timeline records to confirm PII redaction.
+9. Check the Mistral model is actually selected and responding; if the model is unavailable, confirm safe deterministic fallback.
 
-```
-docker build -t dellivery .
-docker run -p 8000:8000 -e TMS_API_KEY=... -v dellivery-data:/data dellivery
-```
-
-The image sets `DATABASE_PATH=/data/dellivery.db`; override anything else with `-e`.
+Do not send real customer messages during this smoke test. Use sandbox data only. Do not enable the eval endpoints on a public deployment because they expose conversation content.
 
 ## Local development
 
-```
-python -m venv .venv && .venv\Scripts\pip install -r requirements.txt
-copy .env.example .env      # now actually read at startup (python-dotenv)
-.venv\Scripts\uvicorn app.main:app --reload
+From the repository root:
+
+```bash
+python -m venv .venv
+# Activate the virtual environment, then:
+pip install -r requirements.txt
+cp .env.example .env
+ollama pull mistral
+ollama serve
 ```
 
-`.env` is gitignored; environment variables already set (e.g. by Render) are never
-overridden by it.
+In another terminal:
+
+```bash
+uvicorn app.main:app --app-dir backend/app --reload
+```
+
+Frontend (after its branch is merged):
+
+```bash
+cd frontend
+npm install
+# Set VITE_API_BASE_URL=http://localhost:8000 in frontend/.env
+npm run dev
+```
+
+## Important pilot limits
+
+- Render persistent disks require a paid plan.
+- One backend instance only; do not scale horizontally with SQLite and the in-process reminder worker.
+- WhatsApp Business delivery is not included just because the chat UI works. A messaging provider and verified webhooks are a separate integration.
+- A successful CI run does not prove live Mistral or TMS connectivity. Keep those as explicit deployment checks.
