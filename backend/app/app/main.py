@@ -120,7 +120,7 @@ async def respond(cid,text):
     event(row["awb"],cid,"CUSTOMER_MESSAGE_RECEIVED","message redacted")
     classification=await classify_message(cid,text,language=lang,reason_code=str(row.get("reason") or row.get("reason_code") or "unknown"),case_id=row.get("ndr_id"))
     intent=classification["intent"]
-    event(row["awb"],cid,"INTENT_CLASSIFIED",f'{intent}:{classification["confidence"]:.2f}')
+    event(row["awb"],cid,"INTENT_CLASSIFIED",f'{intent}:{classification["confidence"]:.2f}:{classification.get("classifier","unknown")}:matched={classification.get("matched_cases",0)}')
     ctx=store.get_context(row); awb=row["awb"]
     if intent=="opt_out":
         if row.get("phone_hash"): store.add_optout(row["phone_hash"])
