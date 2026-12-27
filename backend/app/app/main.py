@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 load_dotenv()  # local .env; Render/production env vars already set are never overridden
 from . import store
-from .agent import classify, extract_address, parse_day_slot, localized, is_yes, is_no, day_ok, mentions_day
+from .agent import extract_address, parse_day_slot, localized, is_yes, is_no, day_ok, mentions_day
+from .workflow import classify_message, startup as workflow_startup, shutdown as workflow_shutdown
 from .tms import TMSClient
 from . import telegram_bot as tg
 
@@ -21,6 +22,7 @@ async def reminder_worker():
         await asyncio.sleep(int(os.getenv("NDR_REMINDER_POLL_SECONDS","30")))
 @asynccontextmanager
 async def lifespan(app):
+    await workflow_startup()
     task=asyncio.create_task(reminder_worker())
     poll=None
     if tg.enabled(): poll=asyncio.create_task(tg.polling_loop())
@@ -28,6 +30,7 @@ async def lifespan(app):
     finally:
         task.cancel()
         if poll: poll.cancel()
+        await workflow_shutdown()
 app=FastAPI(title="Dellivery AI Recovery",version="1.0.0",lifespan=lifespan)
 # Browser UI is a separate React application. Configure exact deployed origins.
 _frontend_origins = [origin.strip() for origin in os.getenv("FRONTEND_ORIGINS", "http://localhost:5173").split(",") if origin.strip()]
@@ -91,7 +94,10 @@ async def respond(cid,text):
     elif re.search(r"\b(haan|han|kal|parso|aaj|nahi|theek|sahi)\b",text,re.I): lang="hinglish"
     store.update_conversation(cid,language=lang); store.add_message(cid,"customer",text)
     event(row["awb"],cid,"CUSTOMER_MESSAGE_RECEIVED","message redacted")
-    intent=classify(text); ctx=store.get_context(row); awb=row["awb"]
+    classification=await classify_message(cid,text)
+    intent=classification["intent"]
+    event(row["awb"],cid,"INTENT_CLASSIFIED",f'{intent}:{classification["confidence"]:.2f}')
+    ctx=store.get_context(row); awb=row["awb"]
     if intent=="opt_out":
         if row.get("phone_hash"): store.add_optout(row["phone_hash"])
         if clients.get(cid,tms).configured():
