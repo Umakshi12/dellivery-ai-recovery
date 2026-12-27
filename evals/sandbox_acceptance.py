@@ -11,13 +11,16 @@ Writes a report to evals/SANDBOX_ACCEPTANCE.md. Requires network access.
 """
 from __future__ import annotations
 import asyncio, json, os, sys, time, uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-os.environ.setdefault("BUSINESS_DATE", date.today().isoformat())
+# The sandbox enforces its rules against the IST day; compute dates from the
+# same clock the app uses (see app.agent.business_today).
+os.environ.setdefault("BUSINESS_DATE", datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat())
 
 import httpx
+from app.agent import business_today
 from app.tms import TMSClient
 
 BASE = os.getenv("TMS_BASE_URL", "https://d2fx6o52qv8n2b.cloudfront.net").rstrip("/")
@@ -97,7 +100,7 @@ async def main():
         a1 = ndr1["awb"]
 
         # reattempt + duplicate with the same idempotency key (2 days out, never Sunday)
-        d1 = date.today() + timedelta(days=2)
+        d1 = business_today() + timedelta(days=2)
         if d1.weekday() == 6:
             d1 += timedelta(days=1)
         op = f"{a1}:reattempt:{d1.isoformat()}:morning"
@@ -110,14 +113,15 @@ async def main():
               len(events) == 1, f"{len(events)} REATTEMPT_SCHEDULED events")
 
         # server-side date rules
-        sunday = (date.today() + timedelta(days=(6 - date.today().weekday()) % 7 or 7)).isoformat()
+        t0 = business_today()
+        sunday = (t0 + timedelta(days=(6 - t0.weekday()) % 7 or 7)).isoformat()
         try:
             await client.write("reattempt", a1, {"date": sunday, "slot": "morning"}, f"{a1}:sunday")
             check("Sunday re-attempt rejected", False, "write succeeded")
         except Exception as exc:
             check("Sunday re-attempt rejected", "422" in str(exc) or "SUNDAY" in str(exc), str(exc)[:120])
         try:
-            await client.write("reattempt", a1, {"date": (date.today() + timedelta(days=9)).isoformat(), "slot": "morning"}, f"{a1}:far")
+            await client.write("reattempt", a1, {"date": (business_today() + timedelta(days=9)).isoformat(), "slot": "morning"}, f"{a1}:far")
             check("Out-of-range date rejected", False, "write succeeded")
         except Exception as exc:
             check("Out-of-range date rejected", "422" in str(exc) or "BAD_DATE" in str(exc), str(exc)[:120])
@@ -207,7 +211,7 @@ async def main():
     passed = sum(1 for _, ok, _ in results if ok)
     summary = {"checks": len(results), "passed": passed, "failed": len(results) - passed}
     lines = ["# Live TMS sandbox acceptance", "",
-             f"- Run: {date.today().isoformat()}",
+             f"- Run: {business_today().isoformat()}",
              f"- Base: `{BASE}`",
              f"- Result: **{passed}/{len(results)} checks passed**", "",
              "| Check | Result | Detail |", "|---|---|---|"]

@@ -1,7 +1,10 @@
 """Deterministic, safety-first NDR conversation policy. LLMs can be added behind this interface."""
 from __future__ import annotations
 import re, os
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+
+# The TMS judges "today" in IST, and India has no DST, so a fixed offset is exact.
+IST = timezone(timedelta(hours=5, minutes=30))
 
 STOP = re.compile(r"^\s*stop\s*[.!]*$|\b(unsubscribe|don't message|do not message|stop messaging)\b|stop bhejna band karo", re.I)
 ABUSE = ["idiot", "useless", "pagal", "bakwas", "bekaar", "dimaag mat khao", "बेकार", "परेशान मत करो", "go to hell", "worst company", "தொல்லை", "முட்டாள்", "தொல்லை செய்யாதீர்கள்"]
@@ -97,7 +100,15 @@ def localized(lang: str, key: str, **kwargs) -> str:
     return reply(lang,key).format(**kwargs)
 
 def business_today():
-    return date.fromisoformat(os.getenv('BUSINESS_DATE')) if os.getenv('BUSINESS_DATE') else date.today()
+    """The business day the TMS will accept, in IST.
+
+    A UTC host (Render) would otherwise run a day behind after 18:30 IST and
+    offer dates the sandbox rejects with 422.
+    """
+    override = os.getenv("BUSINESS_DATE")
+    if override:
+        return date.fromisoformat(override)
+    return datetime.now(IST).date()
 
 def day_ok(day: str) -> bool:
     """Re-attempts run today through +3 days and never on a Sunday."""

@@ -5,6 +5,7 @@ and the evaluation hooks do, so a fix cannot silently regress behind a unit
 mock.
 """
 import os
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -121,3 +122,34 @@ def test_ops_console_and_health_render(client):
     assert page.status_code == 200
     assert "Operations console" in page.text
     assert client.get("/api/ops/metrics").status_code == 200
+
+
+def test_business_day_follows_ist_not_the_host_clock(monkeypatch):
+    """A UTC host is a day behind after 18:30 IST; the TMS is not.
+
+    The agent must judge "today", the +3-day window and the Sunday rule
+    against IST, or it would confirm dates the sandbox rejects with 422.
+    """
+    from datetime import datetime as real_datetime
+    from datetime import timezone as tz
+
+    from app import agent
+
+    monkeypatch.delenv("BUSINESS_DATE", raising=False)
+
+    class FakeDateTime:
+        @classmethod
+        def now(cls, tzinfo=None):
+            # 20:30 UTC on 26 Dec is already 02:30 IST on 27 Dec.
+            return real_datetime(2026, 12, 26, 20, 30, tzinfo=tz.utc).astimezone(tzinfo)
+
+    monkeypatch.setattr(agent, "datetime", FakeDateTime)
+    assert agent.business_today() == date(2026, 12, 27)
+    # The re-attempt window moves with it: 26 Dec is already yesterday in IST,
+    # 28 Dec (Monday) is inside the window, 27 Dec is a Sunday.
+    assert not agent.day_ok("2026-12-26")
+    assert not agent.day_ok("2026-12-27")
+    assert agent.day_ok("2026-12-28")
+    # The explicit override still wins for tests and demos.
+    monkeypatch.setenv("BUSINESS_DATE", "2026-12-14")
+    assert agent.business_today() == date(2026, 12, 14)
