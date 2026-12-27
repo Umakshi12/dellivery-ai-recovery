@@ -1,16 +1,61 @@
 from __future__ import annotations
-import asyncio, hashlib, json, os, random, time
+import asyncio, hashlib, heapq, json, os, random, time
 import httpx
 
 class RateLimiter:
+    """Token bucket with a priority queue.
+
+    The sandbox enforces one 30 rpm limit per key, so every request type
+    shares this bucket. Bulk background sync (the NDR poll, which pages
+    through the whole list) takes tokens only when no interactive request
+    is waiting: a 40-page poll can no longer delay a customer write, a
+    shipment read or a chat-start lookup. Interactive requests still queue
+    FIFO among themselves.
+    """
     def __init__(self, rate=28):
-        self.rate=rate; self.tokens=rate; self.updated=time.monotonic(); self.lock=asyncio.Lock()
-    async def acquire(self):
+        self.rate=rate; self.tokens=float(rate); self.updated=time.monotonic()
+        self.lock=asyncio.Lock()
+        self._waiters: list[tuple[int,int,asyncio.Future]] = []   # (priority, seq, fut)
+        self._seq=0; self._timer=None
+
+    def _refill(self):
+        now=time.monotonic()
+        self.tokens=min(self.rate,self.tokens+(now-self.updated)*self.rate/60)
+        self.updated=now
+
+    def _dispatch(self):
+        # Grant tokens to the best-priority waiter first; called with the lock held.
+        while self._waiters and self.tokens>=1:
+            _,_,fut=heapq.heappop(self._waiters)
+            if fut.done(): continue
+            self.tokens-=1
+            fut.set_result(None)
+        if self._waiters and self._timer is None:
+            # Nothing free right now: wake when the next token ripens.
+            delay=max(0.0,(1-self.tokens)*60/self.rate)
+            self._timer=asyncio.get_running_loop().call_later(delay,self._fire)
+
+    def _fire(self):
+        self._timer=None
+        asyncio.ensure_future(self._wake())
+
+    async def _wake(self):
         async with self.lock:
-            now=time.monotonic(); self.tokens=min(self.rate,self.tokens+(now-self.updated)*self.rate/60); self.updated=now
-            if self.tokens<1:
-                await asyncio.sleep((1-self.tokens)*60/self.rate); self.tokens=0; self.updated=time.monotonic()
-            else: self.tokens-=1
+            self._refill(); self._dispatch()
+
+    async def acquire(self, priority=0):
+        """Take one request slot. Lower priority value wins: 0 is
+        interactive (customer-facing), 1 is background (bulk sync)."""
+        fut=asyncio.get_running_loop().create_future()
+        async with self.lock:
+            self._refill()
+            heapq.heappush(self._waiters,(priority,self._seq,fut)); self._seq+=1
+            self._dispatch()
+        try:
+            await fut
+        except asyncio.CancelledError:
+            if not fut.done(): fut.cancel()   # _dispatch skips it without spending a token
+            raise
 
 class TMSClient:
     """Configurable adapter: rate limit, retry/backoff, pagination and idempotent writes."""
@@ -30,7 +75,7 @@ class TMSClient:
           'optout':os.getenv('TMS_OPTOUT_PATH','/v1/shipments/{awb}/opt-out'),
           'pincode':os.getenv('TMS_PINCODE_PATH','/v1/pincodes/{pincode}')}
     def configured(self): return bool(self.base and self.key)
-    async def request(self, method, path, *, params=None, payload=None, idem=None):
+    async def request(self, method, path, *, params=None, payload=None, idem=None, background=False):
         if not self.configured(): raise RuntimeError('TMS_BASE_URL and TMS_API_KEY are required')
         auth_header=os.getenv('TMS_AUTH_HEADER','Authorization'); scheme=os.getenv('TMS_AUTH_SCHEME','Bearer')
         headers={auth_header:(f'{scheme} {self.key}' if scheme else self.key),'Accept':'application/json'}
@@ -38,7 +83,7 @@ class TMSClient:
         last=None
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             for attempt in range(5):
-                await self.limiter.acquire()
+                await self.limiter.acquire(1 if background else 0)
                 try:
                     r=await client.request(method,self.base+path,headers=headers,params=params,json=payload)
                     if r.status_code==429:
@@ -54,9 +99,13 @@ class TMSClient:
                 except httpx.HTTPStatusError: raise
         raise RuntimeError(f'TMS request failed after retries: {last}')
     async def get_ndr(self, awb=None):
+        # A single-awb lookup is something a customer is waiting on (chat
+        # start); paging the whole NDR list is bulk sync and runs in the
+        # background priority so it never delays a live write.
+        background = awb is None
         page=1; out=[]
         while True:
-            data=await self.request('GET',self.paths['ndr'],params={'page':page,'per_page':50,**({'awb':awb} if awb else {})})
+            data=await self.request('GET',self.paths['ndr'],params={'page':page,'per_page':50,**({'awb':awb} if awb else {})},background=background)
             rows=data if isinstance(data,list) else data.get('data',data.get('items',data.get('results',[])))
             if isinstance(rows,dict): rows=rows.get('items',[])
             out.extend(rows or [])
