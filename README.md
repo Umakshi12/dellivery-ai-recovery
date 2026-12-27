@@ -11,28 +11,56 @@ Multilingual NDR recovery pilot for D2C shipments. FastAPI backend, LangChain + 
 - [TMS sandbox checklist](docs/TMS_SANDBOX_CHECKLIST.md)
 - [TMS sandbox bootstrap](docs/TMS_BOOTSTRAP.md)
 - [Deployment](docs/DEPLOYMENT.md)
+- [Windows local setup and troubleshooting](docs/WINDOWS_LOCAL_SETUP.md)
 - [LLM, memory and PII controls](docs/LLM_MEMORY_PII.md)
 
-## Backend quick start
+## Backend quick start (Windows PowerShell)
 
-Run these commands from the repository root:
+Use **one Python interpreter and one virtual environment** for both installation and startup. The project and Render are configured for Python 3.12. Do not install packages globally.
+
+From the repository root:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install --no-cache-dir -r requirements.txt
+Copy-Item .env.example .env
+```
+
+If PowerShell blocks activation, run this once in the current terminal:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
+```
+
+Verify that the interpreter and LangGraph SQLite checkpointer are installed in the same environment:
+
+```powershell
+python -c "import sys; print(sys.executable); from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver; print('LangGraph SQLite checkpointer: OK')"
+```
+
+Start the backend using the active environment's Python (not a global `uvicorn.exe`):
+
+```powershell
+python -m uvicorn app.main:app --app-dir backend/app --reload
+```
+
+Open API docs at `http://localhost:8000/docs`.
+
+If Python 3.12 is not installed, install Python 3.12 first, then confirm it is visible with `py -0p`. See [Windows local setup](docs/WINDOWS_LOCAL_SETUP.md) for disk-space and interpreter troubleshooting.
+
+## Backend quick start (macOS / Linux)
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
-pip install -r requirements.txt
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install --no-cache-dir -r requirements.txt
 cp .env.example .env
-ollama pull mistral
-ollama serve
+python -m uvicorn app.main:app --app-dir backend/app --reload
 ```
-
-In a second terminal, from the repository root:
-
-```bash
-uvicorn app.main:app --app-dir backend/app --reload
-```
-
-API docs are at `http://localhost:8000/docs`. On Windows PowerShell, use `Copy-Item .env.example .env` instead of `cp`.
 
 ## Open-weight LLM
 
@@ -53,7 +81,7 @@ For a Render deployment, mount persistent storage for both SQLite files. For mul
 
 ## Frontend
 
-The React + Vite operations console is now included on `main`. From `frontend`:
+The React + Vite operations console is included on `main`. From `frontend`:
 
 ```bash
 npm install
