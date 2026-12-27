@@ -1,10 +1,10 @@
 from __future__ import annotations
-import asyncio, hashlib, json, os, re
+import asyncio, base64, binascii, hashlib, hmac, json, os, re
 from datetime import date, datetime, timezone
 from statistics import median
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Header
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
@@ -33,6 +33,34 @@ async def lifespan(app):
         if poll: poll.cancel()
         await workflow_shutdown()
 app=FastAPI(title="Dellivery AI Recovery",version="1.0.0",lifespan=lifespan)
+
+@app.middleware("http")
+async def protect_operator_surface(request, call_next):
+    # The operator dashboard and every /api/ops route require HTTP Basic auth.
+    path = request.url.path
+    if path == "/" or path.startswith("/api/ops/"):
+        username = os.getenv("OPS_USERNAME", "")
+        password = os.getenv("OPS_PASSWORD", "")
+        if not username or not password:
+            return JSONResponse({"detail": "Operator access is not configured"}, status_code=503)
+        auth = request.headers.get("authorization", "")
+        try:
+            scheme, encoded = auth.split(" ", 1)
+            if scheme.lower() != "basic":
+                raise ValueError("wrong auth scheme")
+            decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
+            supplied_user, supplied_password = decoded.split(":", 1)
+        except (ValueError, UnicodeDecodeError, binascii.Error):
+            response = JSONResponse({"detail": "Operator authentication required"}, status_code=401)
+            response.headers["WWW-Authenticate"] = 'Basic realm="Dellivery Operations"'
+            return response
+        valid_user = hmac.compare_digest(supplied_user, username)
+        valid_password = hmac.compare_digest(supplied_password, password)
+        if not (valid_user and valid_password):
+            response = JSONResponse({"detail": "Invalid operator credentials"}, status_code=401)
+            response.headers["WWW-Authenticate"] = 'Basic realm="Dellivery Operations"'
+            return response
+    return await call_next(request)
 app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in os.getenv("CORS_ORIGINS","http://localhost:5173").split(",") if x.strip()], allow_credentials=False, allow_methods=["GET","POST","PUT","OPTIONS"], allow_headers=["Content-Type","Authorization"])
 
 class Start(BaseModel): awb:str; tms_api_key:str
