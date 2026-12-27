@@ -48,11 +48,11 @@ def _checkpoint_path() -> str:
 
 
 def _build_llm():
-    """Use local Mistral via Ollama by default; support Mistral API/OpenAI-compatible hosts."""
+    """Use the hosted Mistral API by default; optionally support Ollama/OpenAI-compatible hosts."""
     from langchain_openai import ChatOpenAI
 
-    provider = os.getenv("NDR_LLM_PROVIDER", "ollama").strip().lower()
-    model = os.getenv("NDR_LLM_MODEL", "mistral")
+    provider = os.getenv("NDR_LLM_PROVIDER", "mistral").strip().lower()
+    model = os.getenv("NDR_LLM_MODEL", "mistral-small-latest")
     if provider == "ollama":
         base_url = os.getenv("NDR_LLM_BASE_URL", "http://localhost:11434/v1")
         api_key = os.getenv("NDR_LLM_API_KEY", "ollama")
