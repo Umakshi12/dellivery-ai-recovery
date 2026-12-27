@@ -1,5 +1,6 @@
 import json, os, sqlite3, threading, uuid
 from datetime import datetime, timezone
+from .pii import mask_pii
 DB=os.getenv('DATABASE_PATH','dellivery.db'); lock=threading.RLock()
 
 def conn():
@@ -18,21 +19,11 @@ def init():
   if 'phone_hash' not in cols: c.execute('ALTER TABLE conversations ADD COLUMN phone_hash TEXT')
 
 def add_event(awb,cid,event,detail=''):
- with lock,conn() as c: c.execute('INSERT INTO timeline(awb,conversation_id,event,detail,created_at) VALUES(?,?,?,?,?)',(awb,cid,event,detail,datetime.now(timezone.utc).isoformat()))
+ with lock,conn() as c: c.execute('INSERT INTO timeline(awb,conversation_id,event,detail,created_at) VALUES(?,?,?,?,?)',(awb,cid,event,mask_pii(detail),datetime.now(timezone.utc).isoformat()))
 
 def add_message(cid,role,text):
- # Persist a useful transcript without raw phone, street address or pincode data.
- import re
- safe=text
- addr_like=bool(re.search(r'(?i)(flat|house|plot|door|address|pincode|pin\s*[:#-]?\s*\d|पता|पिनकोड|முகவரி|பின்கோடு)',text) or re.search(r'(?<!\d)\d{5,6}(?!\d)',text))
- if role=='customer' and addr_like:
-  safe='[CUSTOMER ADDRESS DETAILS REDACTED]'
- elif role=='agent' and re.search(r'(?<!\d)\d{5,6}(?!\d)',text):
-  # Agent text echoing customer data (address confirmation) carries PII; canned copy does not.
-  safe='[ADDRESS CONFIRMATION REDACTED]'
- else:
-  safe=re.sub(r'(?<!\d)(?:\+?91[- ]?)?[6-9]\d{9}(?!\d)','[PHONE]',safe)
-  safe=re.sub(r'(?<!\d)\d{5,6}(?!\d)','[PIN]',safe)
+ # Raw customer content is never persisted. PII masking applies to both roles.
+ safe=mask_pii(text)
  now=datetime.now(timezone.utc).isoformat()
  with lock,conn() as c:
   row=c.execute('SELECT awb FROM conversations WHERE id=?',(cid,)).fetchone()
@@ -40,13 +31,15 @@ def add_message(cid,role,text):
   if row: c.execute('INSERT INTO timeline(awb,conversation_id,event,detail,created_at) VALUES(?,?,?,?,?)',(row['awb'],cid,'CUSTOMER_MESSAGE' if role=='customer' else 'AGENT_MESSAGE','message content redacted',now))
 
 def create_conversation(awb,ndr,language='en'):
- import hashlib
+ import hashlib, hmac
  cid=str(uuid.uuid4()); now=datetime.now(timezone.utc).isoformat()
  phone=(ndr.get('customer') or {}).get('phone','')
- phone_hash=hashlib.sha256(str(phone).encode()).hexdigest() if phone else None
+ hash_secret=os.getenv('OPTOUT_HASH_SECRET') or os.getenv('TMS_API_KEY') or 'local-development-only-change-me'
+ phone_hash=hmac.new(hash_secret.encode(),str(phone).encode(),hashlib.sha256).hexdigest() if phone else None
  with lock,conn() as c:
-  opted=bool(phone_hash and c.execute('SELECT 1 FROM optouts WHERE phone_hash=?',(phone_hash,)).fetchone())
-  c.execute('INSERT INTO conversations(id,awb,ndr_id,brand,language,reason,status,state,context,phone_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(cid,awb,ndr.get('ndr_id'),ndr.get('brand'),language,ndr.get('reason_code'),'opted_out' if opted else 'active','OPTED_OUT' if opted else 'STARTED','{}',phone_hash,now,now))
+  legacy_hash=hashlib.sha256(str(phone).encode()).hexdigest() if phone else None
+  opted=bool(phone_hash and c.execute('SELECT 1 FROM optouts WHERE phone_hash IN (?,?)',(phone_hash,legacy_hash)).fetchone())
+  c.execute('INSERT INTO conversations(id,awb,ndr_id,brand,language,reason,status,state,context,phone_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(cid,awb,ndr.get('ndr_id'),ndr.get('brand'),language,'[REDACTED]' if ndr.get('reason_code') is None else ndr.get('reason_code'),'opted_out' if opted else 'active','OPTED_OUT' if opted else 'STARTED','{}',phone_hash,now,now))
  return cid
 
 def get_conversation(cid):
@@ -68,8 +61,17 @@ def list_conversations():
 def operation(oid):
  with conn() as c:
   r=c.execute('SELECT * FROM operations WHERE operation_id=?',(oid,)).fetchone(); return dict(r) if r else None
+def _safe_audit_value(value,key=''):
+ sensitive={'address','customer','phone','pincode','pin','email','name','landmark','line1','payment_link'}
+ if key.lower() in sensitive: return '[REDACTED]'
+ if isinstance(value,dict): return {str(k):_safe_audit_value(v,str(k)) for k,v in value.items()}
+ if isinstance(value,list): return [_safe_audit_value(v,key) for v in value]
+ if isinstance(value,str): return mask_pii(value)
+ return value
+
 def save_operation(oid,awb,action,status,result):
- with lock,conn() as c: c.execute('INSERT OR REPLACE INTO operations VALUES(?,?,?,?,?,?)',(oid,awb,action,status,json.dumps(result,default=str),datetime.now(timezone.utc).isoformat()))
+ safe_result=_safe_audit_value(result)
+ with lock,conn() as c: c.execute('INSERT OR REPLACE INTO operations VALUES(?,?,?,?,?,?)',(oid,awb,action,status,json.dumps(safe_result,default=str),datetime.now(timezone.utc).isoformat()))
 def add_optout(phone_hash):
  with lock,conn() as c: c.execute('INSERT OR IGNORE INTO optouts VALUES(?,?)',(phone_hash,datetime.now(timezone.utc).isoformat()))
 def get_by_ndr(ndr_id):

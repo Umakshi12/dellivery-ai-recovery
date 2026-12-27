@@ -5,11 +5,13 @@ from statistics import median
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import HTMLResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 load_dotenv()  # local .env; Render/production env vars already set are never overridden
 from . import store
-from .agent import classify, extract_address, parse_day_slot, localized, is_yes, is_no, day_ok, mentions_day
+from .agent import extract_address, parse_day_slot, localized, is_yes, is_no, day_ok, mentions_day
+from .workflow import classify_message, startup as workflow_startup, shutdown as workflow_shutdown
 from .tms import TMSClient
 from . import telegram_bot as tg
 
@@ -21,6 +23,7 @@ async def reminder_worker():
         await asyncio.sleep(int(os.getenv("NDR_REMINDER_POLL_SECONDS","30")))
 @asynccontextmanager
 async def lifespan(app):
+    await workflow_startup()
     task=asyncio.create_task(reminder_worker())
     poll=None
     if tg.enabled(): poll=asyncio.create_task(tg.polling_loop())
@@ -28,7 +31,9 @@ async def lifespan(app):
     finally:
         task.cancel()
         if poll: poll.cancel()
+        await workflow_shutdown()
 app=FastAPI(title="Dellivery AI Recovery",version="1.0.0",lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in os.getenv("CORS_ORIGINS","http://localhost:5173").split(",") if x.strip()], allow_credentials=False, allow_methods=["GET","POST","PUT","OPTIONS"], allow_headers=["Content-Type","Authorization"])
 
 class Start(BaseModel): awb:str; tms_api_key:str
 class ChatStart(BaseModel): awb:str
@@ -85,7 +90,10 @@ async def respond(cid,text):
     elif re.search(r"\b(haan|han|kal|parso|aaj|nahi|theek|sahi)\b",text,re.I): lang="hinglish"
     store.update_conversation(cid,language=lang); store.add_message(cid,"customer",text)
     event(row["awb"],cid,"CUSTOMER_MESSAGE_RECEIVED","message redacted")
-    intent=classify(text); ctx=store.get_context(row); awb=row["awb"]
+    classification=await classify_message(cid,text)
+    intent=classification["intent"]
+    event(row["awb"],cid,"INTENT_CLASSIFIED",f'{intent}:{classification["confidence"]:.2f}')
+    ctx=store.get_context(row); awb=row["awb"]
     if intent=="opt_out":
         if row.get("phone_hash"): store.add_optout(row["phone_hash"])
         if clients.get(cid,tms).configured():
@@ -169,6 +177,7 @@ async def respond(cid,text):
                 else:
                     key=hashlib.sha256(json.dumps(addr,sort_keys=True).encode()).hexdigest()[:12]
                     await write_action(row,"address",addr,f"{awb}:address:{key}")
+                    ctx.pop("address",None)
                     store.update_conversation(cid,status="resolved",state="RESOLVED"); msg=localized(lang,"address_done")
             elif pending=="prepaid":
                 # Sandbox schema: {"mode":"prepaid"} - {"payment_mode":"PREPAID"} is rejected with BAD_MODE.
@@ -184,7 +193,7 @@ async def respond(cid,text):
             event(row["awb"],cid,"HANDOFF","write_unconfirmed")
         store.add_message(cid,"agent",msg); return [{"text":msg}]
     if pending and is_no(text):
-        ctx.pop("pending_action",None); store.set_context(cid,ctx); msg=localized(lang,"handoff")
+        ctx.pop("pending_action",None); ctx.pop("address",None); store.set_context(cid,ctx); msg=localized(lang,"handoff")
         store.update_conversation(cid,status="human_review",state="HUMAN_REVIEW")
         event(row["awb"],cid,"HANDOFF","customer_declined")
         store.add_message(cid,"agent",msg); return [{"text":msg}]

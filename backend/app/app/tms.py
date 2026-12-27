@@ -15,6 +15,7 @@ class RateLimiter:
     def __init__(self, rate=28):
         self.rate=rate; self.tokens=float(rate); self.updated=time.monotonic()
         self.lock=asyncio.Lock()
+        self._loop=None
         self._waiters: list[tuple[int,int,asyncio.Future]] = []   # (priority, seq, fut)
         self._seq=0; self._timer=None
 
@@ -46,7 +47,17 @@ class RateLimiter:
     async def acquire(self, priority=0):
         """Take one request slot. Lower priority value wins: 0 is
         interactive (customer-facing), 1 is background (bulk sync)."""
-        fut=asyncio.get_running_loop().create_future()
+        loop=asyncio.get_running_loop()
+        # Reset loop-local primitives when tests/workers reuse this limiter across loops.
+        if self._loop is not loop:
+            if self._timer is not None:
+                self._timer.cancel()
+            self.lock=asyncio.Lock()
+            self._waiters=[]
+            self._seq=0
+            self._timer=None
+            self._loop=loop
+        fut=loop.create_future()
         async with self.lock:
             self._refill()
             heapq.heappush(self._waiters,(priority,self._seq,fut)); self._seq+=1

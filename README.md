@@ -1,31 +1,65 @@
 # Dellivery AI Recovery
 
-Multilingual NDR recovery pilot for D2C shipments. FastAPI service with a deterministic conversation state machine, configurable TMS adapter, idempotent write ledger, customer web chat and operations console.
+Multilingual NDR recovery pilot for D2C shipments. FastAPI backend, LangChain + LangGraph agent, durable conversation memory, PII minimisation, deterministic shipment-action policy, idempotent TMS write-back and a separate React operations console.
 
 ## Project documentation
 
-Start with **[docs/PROJECT_MASTER_DOCUMENT.md](docs/PROJECT_MASTER_DOCUMENT.md)** for the complete project record: problem statement, requirements, architecture, scope, safety, evaluation results, milestone status, deployment, demo walkthrough, risks, and definition of done.
+- [Project master document](docs/PROJECT_MASTER_DOCUMENT.md)
+- [Completion checklist](docs/FINAL_COMPLETION_CHECKLIST.md)
+- [Architecture](docs/architecture.md)
+- [Safety](docs/safety.md)
+- [TMS sandbox checklist](docs/TMS_SANDBOX_CHECKLIST.md)
+- [Deployment](docs/DEPLOYMENT.md)
+- [LLM, memory and PII controls](docs/LLM_MEMORY_PII.md)
 
-Use **[docs/FINAL_COMPLETION_CHECKLIST.md](docs/FINAL_COMPLETION_CHECKLIST.md)** as the live execution checklist. Supporting technical notes: [discovery](docs/discovery.md), [architecture](docs/architecture.md), [safety](docs/safety.md), [evaluation](docs/evaluation.md), [TMS sandbox checklist](docs/TMS_SANDBOX_CHECKLIST.md), [deployment](docs/DEPLOYMENT.md), and [demo walkthrough](docs/walkthrough.md).
+## Backend quick start
 
-## Quick start
+Run these commands from the repository root:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload
+cp .env.example .env
+ollama pull mistral
+ollama serve
 ```
 
-Open `http://localhost:8000` for the ops console, `/chat` for customer chat and `/docs` for API docs. Copy `.env.example` to `.env` (read at startup) and configure a sandbox tenant key before live TMS testing. Without live credentials, only `DLV-DEMO-001` is available and writes are simulated.
+In a second terminal, from the repository root:
 
-## Operations console
+```bash
+uvicorn app.main:app --app-dir backend/app --reload
+```
 
-`GET /` is the operator's screen: live rescue metrics (NDRs, contacted, resolved, rescued %, human review, opt-outs), a searchable conversation list with status/language filters, and a case view with the full transcript, TMS timeline, a takeover toggle and a reply composer. Customer text is HTML-escaped before rendering. Auto-refreshes every 8 seconds.
+API docs are at `http://localhost:8000/docs`. On Windows PowerShell, use `Copy-Item .env.example .env` instead of `cp`.
 
-## Deployment
+## Open-weight LLM
 
-See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**: Render blueprint (`render.yaml`, disk-backed SQLite, health check), Docker, environment variables and smoke tests. The app is a single stateful process — do not scale it horizontally without PostgreSQL and a durable queue.
+The default configuration uses **Mistral via Ollama**. Install Ollama and run:
+
+```bash
+ollama pull mistral
+ollama serve
+```
+
+Keep `NDR_LLM_PROVIDER=ollama`, `NDR_LLM_BASE_URL=http://localhost:11434/v1`, and `NDR_LLM_MODEL=mistral` in `.env`. A hosted Mistral API or another OpenAI-compatible open-weight model endpoint can be selected through environment variables; see [.env.example](.env.example) and [LLM/memory/PII documentation](docs/LLM_MEMORY_PII.md). If the model is unavailable, the agent falls back to deterministic classification and safe clarification/handoff.
+
+## Agent memory and PII
+
+LangGraph checkpoints masked recent turns per `conversation_id` in SQLite. Application conversation context separately stores the pending action and details needed to complete a confirmation flow. PII is masked before model inference, checkpointing, transcript persistence and timeline detail storage. Raw request text is used only in request-local deterministic extraction and validation; it is not added to model prompts or stored transcripts.
+
+For a Render deployment, mount persistent storage for both SQLite files. For multiple instances, use PostgreSQL-backed application storage and checkpointing. Do not expose model or TMS keys to the browser.
+
+## Frontend
+
+The React + Vite operations console is maintained separately on branch `frontend/react-operations-console`. From `frontend`:
+
+```bash
+npm install
+npm run dev
+```
+
+Set `VITE_API_BASE_URL=http://localhost:8000` in `frontend/.env` for local development. Build with `npm run build`.
 
 ## Required evaluation hooks
 
@@ -34,29 +68,14 @@ See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**: Render blueprint (`render.yaml
 
 Both return `messages: [{"text":"..."}]`.
 
-## Telegram channel (optional)
+## Safety boundary
 
-Set `TELEGRAM_BOT_TOKEN` (from @BotFather) to enable it; leave it empty to disable. The bot long-polls Telegram and maps each chat to a shipment conversation, then reuses the same agent, TMS write-back, safety rules and human takeover as the web chat:
+The LLM classifies intent only. Python enforces STOP/opt-out, allowed action policy, confirmation, reattempt date/slot constraints, PIN serviceability and TMS write verification. The model cannot directly call TMS write endpoints or promise a delivery outcome. TMS operations use idempotency keys and read-after-ambiguous-write reconciliation.
 
-- `/start <AWB>` or just sending a tracking ID opens the shipment's conversation.
-- `/stop` and `STOP` opt the customer out; later messages are ignored.
-- While an operator has taken over, the agent stays silent and the customer's messages appear in the ops console; operator replies are pushed to Telegram.
+## Known pilot limitations
 
-`GET /health` reports `telegram: true|false`. The token is read from the environment only — never commit it.
-
-## Reliability
-
-The TMS adapter uses a conservative 28 RPM limit, bounded retries/backoff, `Retry-After` (honoured to 60s; the sandbox sends up to ~50s), pagination following `next_page`, stable `Idempotency-Key` values and read-after-ambiguous-write reconciliation that verifies state by value rather than substring. Endpoint paths and payload schemas were verified against the live sandbox on 2026-12-26 ([docs/TMS_SANDBOX_CHECKLIST.md](docs/TMS_SANDBOX_CHECKLIST.md)).
-
-## Evaluation snapshot
-
-The recorded local results are 18 passing tests, 300/300 first-turn classifications, and 300/300 local multi-turn simulations on the supplied dataset, plus 20/20 live sandbox acceptance checks ([evals/SANDBOX_ACCEPTANCE.md](evals/SANDBOX_ACCEPTANCE.md)). These do not prove generalization beyond the supplied sample. See [evals/REPORT.md](evals/REPORT.md).
-
-## Pilot limitations
-
-- The full 300-conversation replay through the live evaluation hooks is still open; the 20/20 acceptance run covers hand-built scenarios, not the whole set.
-- Customer channels are web chat and (optionally) Telegram; WhatsApp Business integration is deferred pending provider approval.
-- SQLite and the in-process reminder worker are single-instance pilot choices; production should use PostgreSQL and a durable worker/outbox.
-- No external LLM is called; this keeps action decisions deterministic but limits unseen-phrase coverage.
-- Cost per rescue remains unmeasured until channel/provider costs are connected.
-- Render deployment scaffolding and docs are prepared; staging deployment has not been completed yet.
+- Live TMS credentials and webhook delivery must be configured and verified in the deployment environment.
+- WhatsApp Business integration requires a provider account and webhook credentials; web chat and optional Telegram are separate channels.
+- SQLite and the in-process reminder worker are single-instance pilot choices.
+- A full 300-case replay through the live evaluation hooks is not yet proven; local simulations and smaller sandbox acceptance runs must not be represented as equivalent.
+- Render deployment and model-host connectivity must be smoke-tested after credentials and persistent storage are configured.
