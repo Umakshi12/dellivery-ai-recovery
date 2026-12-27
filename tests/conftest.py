@@ -8,3 +8,5 @@ sys.path.insert(0,str(ROOT / "backend" / "app"))
 sys.path.insert(1,str(ROOT))
 os.environ.setdefault("OPS_USERNAME","test-operator")
 os.environ.setdefault("OPS_PASSWORD","test-operator-password")
+from cryptography.fernet import Fernet
+os.environ.setdefault('PII_ENCRYPTION_KEY', Fernet.generate_key().decode())
