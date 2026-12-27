@@ -16,6 +16,8 @@ After the frontend PR is merged:
    | `TMS_API_KEY` | Key created by `POST /v1/sandbox/tenants` |
    | `MISTRAL_API_KEY` | Hosted Mistral API key |
    | `OPTOUT_HASH_SECRET` | Long random secret; keep stable across deploys |
+   | `OPS_USERNAME` | Operator console username |
+   | `OPS_PASSWORD` | Long random operator password; never commit or paste into chat |
    | `NDR_LLM_PROVIDER` | `mistral` |
    | `NDR_LLM_MODEL` | `open-mistral-nemo` |
    | `ENABLE_EVAL_ENDPOINTS` | `false` for a public deployment |
@@ -28,7 +30,7 @@ After the frontend PR is merged:
 Run only after both services are deployed and health is green:
 
 1. `GET <backend>/health` must return `status=ok` and `tms_configured=true`.
-2. Open the frontend URL. Confirm the dashboard loads without CORS or network errors.
+2. Open the frontend URL. Confirm the customer demo loads. Select Operations, sign in with `OPS_USERNAME` / `OPS_PASSWORD`, and confirm the dashboard loads without CORS or network errors. Verify `/api/ops/metrics` returns 401 without credentials.
 3. Use a known sandbox AWB to start a customer chat.
 4. Test a multi-turn reattempt request and a confirmed action; verify the TMS shipment timeline reflects the write.
 5. Test an address correction with an unserviceable PIN and confirm no address write occurs.
