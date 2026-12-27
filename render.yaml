@@ -5,6 +5,10 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
+    disk:
+      name: dellivery-pilot-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.2
@@ -19,7 +23,7 @@ services:
       - key: ENABLE_EVAL_ENDPOINTS
         value: "false"
       - key: CORS_ORIGINS
-        value: https://dellivery-ai-recovery-frontend.onrender.com
+        value: http://localhost:5173,https://dellivery-ai-recovery-frontend.onrender.com
       - key: NDR_REMINDER_POLL_SECONDS
         value: "30"
       # Secrets — set in the Render dashboard, never in this file.
