@@ -153,3 +153,72 @@ def test_business_day_follows_ist_not_the_host_clock(monkeypatch):
     # The explicit override still wins for tests and demos.
     monkeypatch.setenv("BUSINESS_DATE", "2026-12-14")
     assert agent.business_today() == date(2026, 12, 14)
+
+
+def test_week_one_metrics_count_replies_resolutions_escalations_and_writes(client, tmp_path, monkeypatch):
+    """The walkthrough numbers: reply rate, reattempt success, wrong
+    write-backs and human escalations must come from real data.
+
+    Runs on an isolated database so every count is exact: empty at the
+    start, three conversations at the end.
+    """
+    import fastapi
+
+    import app.main as m
+    from app import store
+
+    monkeypatch.setattr(store, "DB", str(tmp_path / "metrics.db"))
+    store.init()
+    before = client.get("/api/ops/metrics").json()
+    assert before["total"] == 0
+
+    # A: customer confirms a re-attempt -> resolved by a verified demo write.
+    a = start(client)
+    say(client, a, "Please reschedule my delivery")
+    say(client, a, "parso subah")
+    say(client, a, "haan")
+    assert status(client, a) == "resolved"
+
+    # B and C are created while the TMS still simulates success; B is then
+    # driven through a write that cannot be confirmed (see below).
+    b = start(client)
+    c = start(client)
+
+    # From here the TMS write fails the way a lost/unverifiable sandbox
+    # response would: the real write_action records needs_review and hands
+    # the conversation to a human.
+    async def failing_write(*args, **kwargs):
+        raise fastapi.HTTPException(503, "TMS write unconfirmed")
+
+    monkeypatch.setattr(m.tms, "configured", lambda: True)
+    monkeypatch.setattr(m.tms, "write", failing_write)
+
+    say(client, b, "Please reschedule my delivery")
+    say(client, b, "kal shaam")          # different slot than A: fresh idempotency key
+    say(client, b, "haan")
+    assert status(client, b) == "human_review"
+
+    m_ = client.get("/api/ops/metrics").json()
+    assert m_["total"] == 3
+    assert m_["contacted"] == 3          # all three were greeted
+    assert m_["replied"] == 2            # A and B, not C
+    assert m_["resolved"] == 1
+    assert m_["human_review"] == 1
+    assert m_["escalations"] == 1        # B's handoff, on its own timeline
+    assert m_["wrong_write_backs"] == 1  # B's unconfirmed write, needs_review
+
+    # Rates are internally consistent with the absolute counts they report.
+    assert m_["reply_rate_pct"] == round(m_["replied"] / m_["contacted"] * 100, 2)
+    assert m_["rescued_pct"] == round(m_["resolved"] / m_["total"] * 100, 2)
+    # One verified reattempt (A) and one unconfirmed (B) -> 50%.
+    assert m_["reattempt_success_pct"] == 50.0
+    assert m_["writes_succeeded"] == 1
+
+    # Resolved conversations produce a real median; cost stays honest (null).
+    assert m_["time_to_resolve_seconds"] is not None and m_["time_to_resolve_seconds"] >= 0
+    assert m_["cost_per_rescue_inr"] is None
+
+    # The handoff is on B's timeline as walkthrough evidence.
+    detail = client.get(f"/api/ops/conversations/{b}").json()
+    assert any(t["event"] == "HANDOFF" for t in detail["timeline"])
+    assert any(t["event"] == "TMS_WRITE_UNCONFIRMED" for t in detail["timeline"])

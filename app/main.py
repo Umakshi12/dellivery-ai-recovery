@@ -1,6 +1,7 @@
 from __future__ import annotations
 import asyncio, hashlib, json, os, re
 from datetime import date, datetime, timezone
+from statistics import median
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import HTMLResponse
@@ -180,10 +181,13 @@ async def respond(cid,text):
             ctx.pop("pending_action",None); store.set_context(cid,ctx)
         except HTTPException:
             msg=localized(lang,"handoff"); store.update_conversation(cid,status="human_review",state="HUMAN_REVIEW")
+            event(row["awb"],cid,"HANDOFF","write_unconfirmed")
         store.add_message(cid,"agent",msg); return [{"text":msg}]
     if pending and is_no(text):
         ctx.pop("pending_action",None); store.set_context(cid,ctx); msg=localized(lang,"handoff")
-        store.update_conversation(cid,status="human_review",state="HUMAN_REVIEW"); store.add_message(cid,"agent",msg); return [{"text":msg}]
+        store.update_conversation(cid,status="human_review",state="HUMAN_REVIEW")
+        event(row["awb"],cid,"HANDOFF","customer_declined")
+        store.add_message(cid,"agent",msg); return [{"text":msg}]
     if pending=="reattempt": msg=localized(lang,"slot")
     elif pending=="address": msg=localized(lang,"address")
     elif pending=="prepaid": msg=localized(lang,"prepaid")
@@ -256,9 +260,44 @@ def shipment_timeline(awb:str): return store.timeline(awb)
 
 @app.get("/api/ops/metrics")
 def metrics():
-    rows=store.list_conversations(); total=len(rows); resolved=sum(r["status"]=="resolved" for r in rows)
-    with store.conn() as db: contacted=db.execute("SELECT COUNT(DISTINCT conversation_id) n FROM messages WHERE role='customer'").fetchone()["n"]
-    return {"total":total,"contacted":contacted,"resolved":resolved,"rescued_pct":round(resolved/total*100,2) if total else 0,"human_review":sum(r["status"]=="human_review" for r in rows),"opted_out":sum(r["status"]=="opted_out" for r in rows),"time_to_resolve_seconds":None,"cost_per_rescue_inr":None}
+    """Week-1 pilot numbers, counted only from data we actually have.
+
+    - reply rate: conversations whose customer replied / conversations we greeted;
+    - reattempt success: verified reattempt writes / attempted ones (the TMS
+      does not yet report doorstep outcomes, so this is write-level, not
+      delivery-level);
+    - wrong write-backs: operations that reconciliation could not verify
+      (needs_review) - the layer where a bad write is detectable;
+    - escalations: conversations that reached a human on their own
+      (declined/unconfirmed handoff or no-reply escalation), not manual takeovers;
+    - time to resolve: median seconds from first contact to resolved;
+    - cost per rescue stays null until channel costs are connected.
+    """
+    rows=store.list_conversations(); total=len(rows)
+    resolved_rows=[r for r in rows if r["status"]=="resolved"]; resolved=len(resolved_rows)
+    with store.conn() as db:
+        greeted=db.execute("SELECT COUNT(DISTINCT conversation_id) n FROM messages WHERE role='agent'").fetchone()["n"]
+        replied=db.execute("SELECT COUNT(DISTINCT conversation_id) n FROM messages WHERE role='customer'").fetchone()["n"]
+        ops={r["status"]:r["n"] for r in db.execute("SELECT status,COUNT(*) n FROM operations GROUP BY status")}
+        ra={r["status"]:r["n"] for r in db.execute("SELECT status,COUNT(*) n FROM operations WHERE action='reattempt' GROUP BY status")}
+        escalations=db.execute("SELECT COUNT(DISTINCT conversation_id) n FROM timeline WHERE event IN ('NO_REPLY_ESCALATED','HANDOFF')").fetchone()["n"]
+    contacted=min(greeted,total)
+    ra_ok=ra.get("succeeded",0); ra_bad=ra.get("needs_review",0); ra_tot=ra_ok+ra_bad
+    ttrs=[]
+    for r in resolved_rows:
+        try: ttrs.append((datetime.fromisoformat(r["updated_at"])-datetime.fromisoformat(r["created_at"])).total_seconds())
+        except (ValueError,TypeError): pass
+    return {"total":total,"contacted":contacted,"replied":replied,
+            "reply_rate_pct":round(replied/contacted*100,2) if contacted else 0,
+            "resolved":resolved,"rescued_pct":round(resolved/total*100,2) if total else 0,
+            "human_review":sum(r["status"]=="human_review" for r in rows),
+            "opted_out":sum(r["status"]=="opted_out" for r in rows),
+            "escalations":escalations,
+            "reattempt_success_pct":round(ra_ok/ra_tot*100,2) if ra_tot else None,
+            "writes_succeeded":ops.get("succeeded",0),
+            "wrong_write_backs":ops.get("needs_review",0),
+            "time_to_resolve_seconds":round(median(ttrs)) if ttrs else None,
+            "cost_per_rescue_inr":None}
 
 @app.get("/api/ops/brands")
 def brands(): return store.get_brand_configs()
@@ -533,8 +572,10 @@ const banner=msg=>{const b=$("banner");if(!msg){b.style.display="none";return}b.
 
 async function loadMetrics(){
   const m=await api("/api/ops/metrics");
-  const cards=[["NDR conversations",m.total],["Contacted",m.contacted],["Resolved",m.resolved],
-    ["Rescued",m.rescued_pct+"%"],["Human review",m.human_review],["Opted out",m.opted_out]];
+  const cards=[["NDR conversations",m.total],["Contacted",m.contacted],
+    ["Reply rate",m.reply_rate_pct+"%"],["Resolved",m.resolved],
+    ["Rescued",m.rescued_pct+"%"],["Re-attempt success",m.reattempt_success_pct==null?"—":m.reattempt_success_pct+"%"],
+    ["Human review",m.human_review],["Opted out",m.opted_out]];
   $("cards").innerHTML=cards.map(c=>'<div class="card"><div class="k">'+c[0]+'</div><div class="v">'+c[1]+"</div></div>").join("");
 }
 async function loadList(){
