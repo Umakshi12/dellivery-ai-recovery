@@ -75,7 +75,7 @@ Configure `VITE_API_BASE_URL` on the frontend to the API service URL. Configure 
 
 ## Frontend validation
 
-The frontend CI workflow runs TypeScript type-checking and a production Vite build on pull requests. The first run for this frontend implementation passed both checks. Backend regression tests were updated for the API-only root response after extraction.
+The frontend CI workflow passed TypeScript type-checking and the production Vite build. The backend regression suite passed all 30 tests after updating the root-route contract for the API-only backend.
 
 ## Production safety status
 
