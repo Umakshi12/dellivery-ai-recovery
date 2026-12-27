@@ -1,7 +1,7 @@
 name: frontend
 on:
   push:
-    branches: [frontend/react-operations-console]
+    branches: [main, frontend/react-operations-console]
   pull_request:
     branches: [main]
     paths:
