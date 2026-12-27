@@ -8,6 +8,9 @@ from __future__ import annotations
 import re
 
 _PATTERNS = [
+    # Explicitly declared customer names
+    (re.compile(r"(?i)\b(?:my name is|name is|this is|i am|mera naam)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\b"), "[NAME]"),
+    (re.compile(r"(?:मेरा नाम|என் பெயர்)\s*[\u0900-\u097F\u0B80-\u0BFF ]{2,30}"), "[NAME]"),
     # Email addresses
     (re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"), "[EMAIL]"),
     # Indian mobile numbers, with optional +91 / 0 prefix and separators
