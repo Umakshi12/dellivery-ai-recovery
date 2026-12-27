@@ -1,20 +1,40 @@
 # Dellivery AI Recovery
 
-Multilingual NDR recovery platform for D2C shipments. The pilot currently contains a FastAPI backend, deterministic safety/action policy, configurable TMS adapter, SQLite pilot persistence, Telegram adapter, evaluation suite and operational documentation.
+NDR recovery platform for D2C shipments. The repository now has a strict application boundary: **React frontend** and **FastAPI backend** are independently built and deployed.
 
-## Architecture direction
+## Repository layout
 
-Read docs/PRODUCTION_ARCHITECTURE_REFACTOR.md for the target architecture and docs/REFACTOR_MILESTONE_TRACKER.md for implementation status.
+~~~text
+frontend/                 React + TypeScript + Vite application
+backend/app/app/          FastAPI API, agent policy, TMS and persistence
+backend/app/evals/         Evaluation and sandbox acceptance suites
+docs/                     Architecture, deployment and release documentation
+tests/                    Backend regression and policy tests
+~~~
 
-- **Frontend:** dedicated React application under frontend/. Browser code is presentation only; it must not access the database or TMS.
-- **Backend:** FastAPI application under backend/app/app/, with explicit modules for API, agents, intelligence, database, integrations, messaging, validation and ingestion.
-- **Agent:** LangGraph owns conversational orchestration and state transitions. LangChain performs structured intent classification and extraction. Deterministic policy gates authorize actions.
-- **Database:** PostgreSQL + SQLAlchemy + Alembic is the production target. SQLite remains the legacy pilot store until data migration and repository cutover are complete.
-- **Memory:** LangGraph checkpoints for short-term thread state, relational message history for conversation records, and minimal tenant-scoped customer memory with retention.
-- **Messages:** customer-facing messages are selected from approved templates; an LLM must never invent shipment promises.
-- **TMS:** remains the source of truth for shipment status and serviceability. All writes must be idempotent, confirmed and reconciled.
+## Frontend
 
-## Local pilot quick start
+The standalone React application contains:
+- Operations overview with live pilot metrics, queue filters, AWB/brand search and conversation details.
+- Conversation transcript and event timeline.
+- Human takeover / automation resume and operator reply.
+- Customer-facing shipment chat using AWB.
+- Read-only brand configuration view.
+
+Run locally:
+
+~~~bash
+cd frontend
+npm install
+cp .env.example .env
+npm run dev
+~~~
+
+Set `VITE_API_BASE_URL=http://localhost:8000` in `.env`.
+
+## Backend
+
+FastAPI exposes JSON APIs only. It no longer renders the customer chat or operations dashboard HTML.
 
 ~~~bash
 python -m venv .venv
@@ -23,26 +43,38 @@ pip install -r requirements.txt
 PYTHONPATH=backend/app uvicorn app.main:app --reload
 ~~~
 
-Open http://localhost:8000, /chat, and /docs. Copy .env.example to .env. The legacy pilot still uses its SQLite store; do not point it at production traffic.
+API docs: http://localhost:8000/docs  
+Health: http://localhost:8000/health
 
-## Frontend foundation
+The existing pilot API routes and deterministic NDR/TMS action policy are preserved. The new React UI consumes the current contracts:
+- `/api/ops/metrics`
+- `/api/ops/conversations`
+- `/api/ops/conversations/{id}`
+- `/api/ops/conversations/{id}/takeover`
+- `/api/ops/conversations/{id}/messages`
+- `/api/chat/start`
+- `/api/chat/{id}/messages`
+- `/api/ops/brands`
+- `/api/ops/poll-ndr`
 
-~~~bash
-cd frontend
-npm install
-npm run dev
-~~~
+## Local infrastructure and target architecture
 
-The frontend shell is a boundary foundation, not yet a replacement for the legacy HTML screens served by FastAPI. API integration must wait for authenticated customer/operator API contracts.
+The production refactor foundations (LangGraph, LangChain, PostgreSQL models/migrations, ingestion and checkpointing) are tracked in:
+- `docs/PRODUCTION_ARCHITECTURE_REFACTOR.md`
+- `docs/REFACTOR_MILESTONE_TRACKER.md`
 
-## Database foundation
+These modules are not all wired into the existing pilot request lifecycle yet. SQLite remains the active pilot persistence layer until a tested migration and repository cutover are completed.
 
-Start local infrastructure with docker compose up -d postgres redis. PostgreSQL models, pooled SQLAlchemy sessions and Alembic migrations are in backend/app. The live FastAPI pilot has not yet been cut over from SQLite; run no production migration until tenant isolation, outbox, restore tests and data migration are completed.
+## Deployment
 
-## Evaluation and release status
+The Render Blueprint defines two separate services:
+1. `dellivery-ai-recovery-api` (Python web service)
+2. `dellivery-ai-recovery-frontend` (static React site)
 
-See docs/FINAL_COMPLETION_CHECKLIST.md and docs/PROJECT_MASTER_DOCUMENT.md. Existing pilot acceptance results apply only to the supplied dataset and TMS sandbox. They do not establish production readiness.
+Configure `VITE_API_BASE_URL` on the frontend to the API service URL. Configure `FRONTEND_ORIGINS` on the API to the exact frontend origin. See `docs/DEPLOYMENT.md`.
 
-## Security boundary
+## Production safety status
 
-Never commit API keys, OTPs, raw customer PII, production exports or unredacted transcripts. Phone syntax is not phone ownership verification; PIN format is not postal validation or carrier serviceability. STOP/opt-out and deterministic business rules must run before model calls.
+**Not production-ready for public operator access yet.** Current pilot operations endpoints do not enforce operator authentication or tenant-level authorization. CORS is not authentication. Implement and test authentication, authorization, tenant isolation, PostgreSQL cutover, durable workers, OTP ownership verification, retention and backup/restore before public exposure.
+
+Do not commit API keys, OTPs, raw customer PII or unredacted transcripts. Customer-facing shipment commitments must continue to use approved backend messages and deterministic action gates.

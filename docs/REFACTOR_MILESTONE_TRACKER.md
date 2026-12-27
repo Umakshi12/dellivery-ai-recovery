@@ -1,7 +1,7 @@
 # Production refactor milestone tracker
 
-Updated: 27 December 2026  
-Branch: refactor/production-agent-architecture  
+Updated: 27 December 2026
+Branch: refactor/production-agent-architecture
 Baseline: main
 
 | Milestone | Scope | Status |
@@ -9,24 +9,35 @@ Baseline: main
 | M0 Repository audit | Inspect committed tree, identify package/deployment mismatch and UI coupling | Complete |
 | M1 Architecture foundation | LangGraph/LangChain modules, frontend boundary, validation and templates | Foundation committed; integration pending |
 | M2 PostgreSQL foundation | SQLAlchemy models, Alembic environment, initial and operational migrations, local Postgres/Redis compose | Foundation committed; migration execution and SQLite data migration pending |
-| M3 Intent intelligence | Structured LangChain intent schema/classifier | Implemented as module; API lifecycle wiring and real-model evaluation pending |
+| M3 Intent intelligence | Structured LangChain intent schema/classifier | Module implemented; API lifecycle wiring and real-model evaluation pending |
 | M4 LangGraph conversation | State, classification and deterministic policy graph, Postgres checkpoint helper | Foundation implemented; current FastAPI flow still uses legacy policy |
-| M5 Ingestion | CSV/XLSX parser, typed import contract, LangGraph normalization/validation/quarantine graph | Foundation implemented; tenant-aware DB upsert, dedupe and worker pending |
-| M6 Customer verification | Phone normalization, name and PIN format validation; OTP schema | Foundation only; OTP provider, rate limiting and end-to-end verification pending |
-| M7 Frontend separation | React/Vite frontend shell and explicit API boundary | Shell created; extract legacy chat/ops UI and implement API client/auth pending |
+| M5 Ingestion | CSV/XLSX parser, typed import contract and LangGraph validation/quarantine graph | Foundation implemented; tenant-aware DB upsert, dedupe and worker pending |
+| M6 Customer verification | Phone/name/PIN format validation and OTP schema | Foundation only; OTP provider, rate limiting and end-to-end verification pending |
+| M7 Frontend separation | React operations workspace, customer chat, API client, responsive UI, CORS and separate Render static service | Implemented against existing pilot APIs; CI build pending; auth/RBAC still required |
 | M8 Production hardening | Tenant isolation/RLS, outbox worker, monitoring, backup/restore, security and load tests | Open |
 | M9 Release | Staging deployment, sandbox replay, operator acceptance and explicit traffic approval | Open |
+
+## Frontend delivered in this branch
+
+- Dedicated React + TypeScript + Vite application.
+- Operations KPI cards, live queue refresh, filters, AWB/brand/reason/language search.
+- Conversation detail, message transcript, event timeline, takeover/resume and operator reply.
+- Customer chat start and send flow using the existing backend contract.
+- Read-only brand configuration screen.
+- FastAPI no longer serves the previous embedded HTML pages.
+- CORS allowlist configuration and a separate Render static-site service.
+- Frontend CI workflow runs typecheck and production build.
 
 ## Safety and data rules
 
 - LLM output is never action authorization.
 - STOP/opt-out and safety gates run before model calls.
-- A valid phone format does not verify possession; OTP is required for ownership.
-- A six-digit PIN format does not prove postal existence or TMS serviceability.
+- Phone syntax is not phone ownership verification; OTP is required.
+- PIN format is not postal existence or carrier serviceability.
 - Shipment state comes from TMS, not conversational memory.
-- Predefined, approved templates are used for customer-facing commitments.
-- PII must be encrypted or tokenized, redacted in logs/traces, tenant-scoped and governed by retention.
+- Predefined, approved messages are used for customer-facing commitments.
+- PII must be encrypted/tokenized, redacted in logs/traces, tenant-scoped and governed by retention.
 
-## Verification status
+## Validation status
 
-The GitHub connector was used to create this branch and add the foundation files. No local dependency installation, unit-test run, database migration execution, frontend build, or Render deployment has been performed in this environment. GitHub Actions must validate the branch before merge.
+Source changes are committed to this branch and GitHub Actions is expected to run. No local npm install/build, Python test run, database migration execution or Render deployment has been claimed. Frontend CI must pass before merge. Backend authentication and tenant isolation remain blockers for public operator access.

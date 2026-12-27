@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: dellivery-ai-recovery
+    name: dellivery-ai-recovery-api
     runtime: python
     buildCommand: pip install -r requirements.txt
     startCommand: PYTHONPATH=backend/app uvicorn app.main:app --host 0.0.0.0 --port $PORT
@@ -8,7 +8,7 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.2
-      # The current pilot still uses SQLite; PostgreSQL cutover is a separate release gate.
+      # Pilot persistence only. Replace with managed PostgreSQL before multi-instance production.
       - key: DATABASE_PATH
         value: /var/data/dellivery.db
       - key: TMS_BASE_URL
@@ -17,10 +17,23 @@ services:
         value: "false"
       - key: NDR_REMINDER_POLL_SECONDS
         value: "30"
+      - key: FRONTEND_ORIGINS
+        sync: false
       - key: TMS_API_KEY
         sync: false
       - key: TELEGRAM_BOT_TOKEN
         sync: false
-      # Set OPENAI_API_KEY only when the LangChain classifier is enabled in the app lifecycle.
-      - key: OPENAI_API_KEY
+
+  - type: web
+    name: dellivery-ai-recovery-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_BASE_URL
         sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
