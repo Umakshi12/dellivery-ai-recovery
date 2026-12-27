@@ -78,6 +78,14 @@ def require_eval():
 def language(ndr):
     v=(ndr.get("customer") or {}).get("preferred_language") or "en"
     return {"English":"en","Hindi":"hi","Tamil":"ta","en-IN":"en","hi-IN":"hi","ta-IN":"ta"}.get(v,v) if v in ("en","hi","ta","hinglish","English","Hindi","Tamil","en-IN","hi-IN","ta-IN") else "en"
+def demo_ndr(awb):
+    """Synthetic NDR for the sandbox demo shipment.
+
+    The phone is the opt-out key, so it is overridable: tests set a fresh
+    DEMO_CUSTOMER_PHONE per run instead of STOP-ing the number the
+    interactive demo and Telegram demo share.
+    """
+    return {"ndr_id":"NDR-DEMO-001","awb":awb,"brand":"Demo Brand","reason_code":"CUSTOMER_NOT_REACHABLE","customer":{"phone":os.getenv("DEMO_CUSTOMER_PHONE","9000009999"),"preferred_language":"en"}}
 async def ndr_for(awb,key):
     client=TMSClient(api_key=key)
     if client.configured():
@@ -85,7 +93,7 @@ async def ndr_for(awb,key):
         if ndr: return ndr,client
         return await client.get_shipment(awb),client
     if awb=="DLV-DEMO-001":
-        return {"ndr_id":"NDR-DEMO-001","awb":awb,"brand":"Demo Brand","reason_code":"CUSTOMER_NOT_REACHABLE","customer":{"phone":"9000000000","preferred_language":"en"}},client
+        return demo_ndr(awb),client
     raise HTTPException(503,"Live TMS is not configured")
 def create_conversation(awb,ndr,client):
     cid=store.create_conversation(awb,ndr,language(ndr)); clients[cid]=client
@@ -261,11 +269,13 @@ async def chat_start(req:ChatStart):
     # conversations must be initiated by a verified channel/provider.
     if req.awb != "DLV-DEMO-001":
         raise HTTPException(403,"Live customer conversations must start through a verified messaging channel")
-    ndr={"ndr_id":"NDR-DEMO-001","awb":req.awb,"brand":"Demo Brand","reason_code":"CUSTOMER_NOT_REACHABLE","customer":{"phone":"9000000000","preferred_language":"en"}}
+    ndr=demo_ndr(req.awb)
     client=TMSClient()
     cid=create_conversation(req.awb,ndr,client)
-    if store.get_conversation(cid)["opted_out"]: return {"conversation_id":cid,"messages":[]}
-    return {"conversation_id":cid,"messages":[{"text":store.messages(cid)[-1]["text"]}]}
+    if store.get_conversation(cid)["opted_out"]:
+        # Never greet a suppressed number and then go quiet: say so up front.
+        return {"conversation_id":cid,"opted_out":True,"messages":[{"text":"This number has opted out of delivery messages, so the assistant will not reply here."}]}
+    return {"conversation_id":cid,"opted_out":False,"messages":[{"text":store.messages(cid)[-1]["text"]}]}
 
 @app.post("/api/chat/{cid}/messages")
 async def chat_message(cid:str,req:Message): return {"messages":await respond(cid,req.text)}

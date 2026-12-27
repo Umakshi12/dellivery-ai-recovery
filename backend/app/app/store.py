@@ -70,7 +70,7 @@ def create_conversation(awb,ndr,language='en'):
  with lock,conn() as c:
   legacy_hash=hashlib.sha256(str(phone).encode()).hexdigest() if phone else None
   opted=bool(phone_hash and c.execute('SELECT 1 FROM optouts WHERE phone_hash IN (?,?)',(phone_hash,legacy_hash)).fetchone())
-  c.execute('INSERT INTO conversations(id,awb,ndr_id,brand,language,reason,status,state,context,phone_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(cid,awb,ndr.get('ndr_id'),ndr.get('brand'),language,'[REDACTED]' if ndr.get('reason_code') is None else ndr.get('reason_code'),'opted_out' if opted else 'active','OPTED_OUT' if opted else 'STARTED','{}',phone_hash,now,now))
+  c.execute('INSERT INTO conversations(id,awb,ndr_id,brand,language,reason,status,state,context,phone_hash,created_at,updated_at,opted_out) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(cid,awb,ndr.get('ndr_id'),ndr.get('brand'),language,'[REDACTED]' if ndr.get('reason_code') is None else ndr.get('reason_code'),'opted_out' if opted else 'active','OPTED_OUT' if opted else 'STARTED','{}',phone_hash,now,now,1 if opted else 0))
  return cid
 
 def get_conversation(cid):
