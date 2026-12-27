@@ -73,6 +73,10 @@ The Render Blueprint defines two separate services:
 
 Configure `VITE_API_BASE_URL` on the frontend to the API service URL. Configure `FRONTEND_ORIGINS` on the API to the exact frontend origin. See `docs/DEPLOYMENT.md`.
 
+## Frontend validation
+
+The frontend CI workflow runs TypeScript type-checking and a production Vite build on pull requests. The first run for this frontend implementation passed both checks. Backend regression tests were updated for the API-only root response after extraction.
+
 ## Production safety status
 
 **Not production-ready for public operator access yet.** Current pilot operations endpoints do not enforce operator authentication or tenant-level authorization. CORS is not authentication. Implement and test authentication, authorization, tenant isolation, PostgreSQL cutover, durable workers, OTP ownership verification, retention and backup/restore before public exposure.
