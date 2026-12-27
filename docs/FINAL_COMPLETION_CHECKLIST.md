@@ -84,3 +84,19 @@ This checklist is the execution tracker. The full project context, architecture,
 | Staging | Deployed and smoke-tested with secrets configured | **Open** |
 | Operations | Operator sign-off and escalation coverage | **Open** |
 | Production | Hardening, security, backup/restore and explicit approval | **Open** |
+
+
+## 27 Dec 2026 — LLM, memory, PII and frontend update
+
+- [x] Add configurable Mistral/open-weight model support through Ollama locally and hosted Mistral/OpenAI-compatible endpoints.
+- [x] Wire LangChain structured intent classification into the LangGraph conversation workflow; deterministic Python policy remains authoritative for shipment actions.
+- [x] Add conversation-scoped LangGraph checkpoint memory using SQLite in the application; keep test memory isolated.
+- [x] Mask explicit name declarations, phone numbers, emails, government-ID-like values, payment-card-like values, PIN codes and address-bearing messages before LLM prompts and transcript/timeline storage.
+- [x] Redact PII from operation audit results; use keyed HMAC for opt-out phone lookup and retain compatibility with existing opt-out hashes.
+- [x] Build the React/Vite operations console on the separate `frontend/react-operations-console` branch, including queue filters/search, metrics, transcript, timeline, takeover and customer chat.
+- [x] Add Render Blueprint configuration for persistent backend/checkpoint storage, hosted Mistral secrets and a separate frontend static site.
+- [x] Backend CI: 31 tests passed on commit `bcdae43`; a dedicated SQLite checkpoint reopen test is being added and must pass before final merge.
+- [x] Frontend React type-check and production build passed on commit `15cf1dc`.
+- [ ] Add live `MISTRAL_API_KEY`, `TMS_API_KEY`, `OPTOUT_HASH_SECRET` and frontend `VITE_API_BASE_URL` in Render.
+- [ ] Verify hosted model connectivity, live TMS read/write reconciliation, browser-to-API integration and deployed smoke tests.
+- [ ] Merge the backend and frontend pull requests only after reviewing their final CI checks; no deployment or live customer messaging is authorized by this checklist update.
