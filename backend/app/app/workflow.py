@@ -16,6 +16,9 @@ from . import store
 
 INTENTS = {"opt_out", "close_politely", "no_promise", "redirect", "rto", "prepaid", "address_update", "reattempt", "unknown"}
 
+_graph = None
+_connection = None
+
 
 class ConversationState(TypedDict, total=False):
     conversation_id: str
@@ -85,10 +88,8 @@ async def startup():
 
 
 async def shutdown():
-    global _connection, _graph, _llm, _llm_loaded
+    global _connection, _graph
     _graph = None
-    _llm = None
-    _llm_loaded = False
     if _connection is not None:
         await _connection.close()
         _connection = None
