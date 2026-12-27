@@ -35,7 +35,7 @@ def client(monkeypatch):
         return ndr, m.tms
 
     monkeypatch.setattr(m, "ndr_for", fake_ndr)
-    return TestClient(app)
+    return TestClient(app, auth=(os.getenv('OPS_USERNAME'), os.getenv('OPS_PASSWORD')))
 
 
 @pytest.fixture
