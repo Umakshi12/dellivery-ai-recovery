@@ -32,6 +32,7 @@ class ConversationState(TypedDict, total=False):
     rationale: str
     history: list[dict[str, str]]
     memory: dict[str, str]
+    deterministic_intent: str
 
 
 def _checkpoint_path() -> str:
@@ -102,9 +103,9 @@ def _get_llm():
 
 
 async def _classify_node(state: ConversationState) -> ConversationState:
-    raw_text = state.get("text", "")
-    # Deterministic policy gets the request-local text; only the model/checkpoint sees masked text.
-    deterministic = deterministic_classify(raw_text)
+    safe_text = state.get("text", "")
+    # The raw message is never inserted into LangGraph state/checkpoints.
+    deterministic = state.get("deterministic_intent", "unknown")
     if deterministic != "unknown":
         intent, confidence, rationale = deterministic, 1.0, "deterministic_policy_match"
     else:
@@ -128,7 +129,7 @@ async def _classify_node(state: ConversationState) -> ConversationState:
                 intent, confidence, rationale = "unknown", 0.0, "llm_classification_failed"
 
     history = list(state.get("history", []))
-    history.append({"role": "customer", "content": mask_pii(raw_text)[:2000]})
+    history.append({"role": "customer", "content": safe_text[:2000]})
     # LangGraph checkpoint contains only masked conversation memory.
     memory = dict(state.get("memory", {}))
     memory["last_intent"] = intent
@@ -178,8 +179,8 @@ async def classify_message(conversation_id: str, text: str) -> dict:
         transcript = transcript[:-1]
     history = [{"role": item["role"], "content": mask_pii(item["text"])} for item in transcript[-20:]]
     result = await _graph.ainvoke(
-        {"conversation_id": conversation_id, "text": text, "history": history,
-         "memory": {"thread_id": conversation_id}},
+        {"conversation_id": conversation_id, "text": mask_pii(text),
+         "deterministic_intent": deterministic_classify(text), "history": history},
         config={"configurable": {"thread_id": conversation_id}},
     )
     return {"intent": result.get("intent", "unknown"),
